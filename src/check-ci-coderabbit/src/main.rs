@@ -412,7 +412,11 @@ fn fetch_ci(repo: &str, pr: u64) -> CiStatus {
 
 /// [`fetch_ci`] の本体。`gh` の呼び出しを差し替えられるようにして、渡す引数
 /// (PR 番号で引き、ブランチ名を使わない) をテストで固定する (順位 363)。
-fn fetch_ci_with(repo: &str, pr: u64, gh: impl FnOnce(&[&str]) -> Result<String, String>) -> CiStatus {
+fn fetch_ci_with(
+    repo: &str,
+    pr: u64,
+    gh: impl FnOnce(&[&str]) -> Result<String, String>,
+) -> CiStatus {
     match gh(&[
         "pr",
         "view",
