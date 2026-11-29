@@ -407,7 +407,13 @@ fn build_init_error_result(
 /// 報告しうる (ADR-064 が排除した陽性証拠なき success と同型)。rollup は PR head SHA に
 /// 紐づく check だけを返すため、この経路が構造的に閉じる。
 fn fetch_ci(repo: &str, pr: u64) -> CiStatus {
-    match run_gh(&[
+    fetch_ci_with(repo, pr, run_gh)
+}
+
+/// [`fetch_ci`] の本体。`gh` の呼び出しを差し替えられるようにして、渡す引数
+/// (PR 番号で引き、ブランチ名を使わない) をテストで固定する (順位 363)。
+fn fetch_ci_with(repo: &str, pr: u64, gh: impl FnOnce(&[&str]) -> Result<String, String>) -> CiStatus {
+    match gh(&[
         "pr",
         "view",
         &pr.to_string(),
@@ -619,5 +625,46 @@ mod tests {
         assert!(!args.list_findings);
     }
 
+    /// `fetch_ci_with` に `gh` の偽物を渡し、渡された引数を記録して `response` を返させる。
+    fn fetch_ci_recording(response: Result<String, String>) -> (CiStatus, Vec<String>) {
+        let mut seen = Vec::new();
+        let ci = fetch_ci_with("owner/repo", 42, |args| {
+            seen = args.iter().map(|a| a.to_string()).collect();
+            response
+        });
+        (ci, seen)
+    }
 
+    /// CI 状態は PR 番号の statusCheckRollup で引き、ブランチ名を使わない (順位 363)。
+    /// jj colocated の作業コピーは git の HEAD が detached でブランチ名が空になるので、
+    /// `gh run list --branch` の経路に戻ると CI が恒久的に pending になる (PR #343)。
+    #[test]
+    fn fetch_ci_queries_the_pr_rollup_without_a_branch_name() {
+        let (_, seen) = fetch_ci_recording(Ok("[]".to_string()));
+        assert_eq!(
+            seen,
+            ["pr", "view", "42", "--repo", "owner/repo", "--json", "statusCheckRollup", "-q", ".statusCheckRollup"]
+        );
+        assert!(!seen.iter().any(|a| a == "--branch" || a == "run"), "ブランチ名の経路に戻っている: {seen:?}");
+    }
+
+    #[test]
+    fn fetch_ci_reports_the_rollup_conclusions() {
+        let rollup = r#"[{"__typename":"CheckRun","name":"rust (ubuntu-latest)","status":"COMPLETED","conclusion":"SUCCESS"}]"#;
+        let (ci, _) = fetch_ci_recording(Ok(rollup.to_string()));
+        assert_eq!(ci.overall, "success");
+        assert_eq!(ci.runs.len(), 1);
+        assert_eq!(ci.runs[0].name, "rust (ubuntu-latest)");
+        assert_eq!(ci.runs[0].conclusion, "success");
+    }
+
+    /// `gh` が失敗したら success に倒さず pending とし、run に `(API error)` を残す (ADR-064)。
+    #[test]
+    fn fetch_ci_treats_a_gh_error_as_pending() {
+        let (ci, _) = fetch_ci_recording(Err("HTTP 502".to_string()));
+        assert_eq!(ci.overall, "pending");
+        assert_eq!(ci.runs.len(), 1);
+        assert_eq!(ci.runs[0].name, "(API error)");
+        assert_eq!(ci.runs[0].conclusion, "");
+    }
 }
