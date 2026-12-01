@@ -67,8 +67,7 @@
 | 358 | Tier 1 | **Cross-File Reference Lifecycle (ephemeral→permanent 移行手順) を明文化 + cli-docs-lint の検査にする (#340 post-merge feedback T3-1 採用)** | todo14.md | S | なし (PR #340 で移管先未記載 3 件を CodeRabbit が指摘。順位 261 の見送り限定 convention を完了/委譲ケースへ拡張し、退役条件を含む 3 段階プロトコルを checklist 化) |
 | 359 | Tier 3 | **WP-16 系 post-merge feedback 文書系 10 件の docs バッチ (#342/#343/#344 採用)** | todo27.md | M | なし (2026-08-02 方針決定: 文書系 10 件を 1 PR に集約。paths×required-check gotcha / exe-spawn staging 規約の 2 件を含む) |
 | 361 | Tier 2 | **JJ_VERSION の ci.yml / cloud-setup.sh 一致検証テスト (#342 post-merge feedback 採用)** | todo14.md | S | なし (ADR-051 型の 2 ファイル結合「上げるときは必ず揃える」を機械検証へ) |
-| 362 | Tier 1 | **git subprocess のブランチ名依存引数を検出する custom lint rule (#343 post-merge feedback 採用)** | todo14.md | S | なし (detached HEAD で CI 観測が silent pending 化した PR #343 incident 由来。ADR-049 fixture 3 点セット整備込み。順位 363 と同一 PR 可) |
-| 363 | Tier 2 | **check-ci-coderabbit の detached HEAD 回帰統合テスト (#343 post-merge feedback 採用)** | todo14.md | M | なし (修正済み silent pending バグの regression test が皆無。順位 362 と同一 PR 可) |
+| 362 | Tier 1 | **git subprocess のブランチ名依存引数を検出する custom lint rule (#343 post-merge feedback 採用)** | todo14.md | S | なし (detached HEAD で CI 観測が silent pending 化した PR #343 incident 由来。ADR-049 fixture 3 点セット整備込み) |
 | 364 | Tier 1 | **ADR-054 scope guard の pre-push 展開 — fix diff の allowlist 照合 (ADR-068 残課題)** | todo27.md | M | WP-17 再分割 PR (lib-scope-guard land) 後が効率的 (ADR-068 の後退検知は削除系のみの暫定。追加系 injection と backstop 自己弱体化の経路を閉じる) |
 | 366 | Tier 1 | **`gh api` 誤用を防ぐ custom lint rule 2 件 (--slurp/--jq 併用・--paginate 欠落、#352/#356 採用)** | todo20.md | S | なし (WP-17 段 2 で本番経路を 2 回止めた誤用。4 種の静的検査を通過した実績があり ADR-042 の仕組み化対象。ADR-049 fixture 追加込み) |
 | 367 | Tier 2 | **jj 出力形式契約の回帰テスト + fixture provenance の明示 (#350 採用)** | todo20.md | M | なし (rename 波括弧形式の前提誤りが 1 年間未検出だった incident 由来。同一ファイルを触る 2 件を 1 PR に集約) |
