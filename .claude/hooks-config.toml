@@ -149,6 +149,10 @@ system_message_enabled = true
 #                              改行か cmd.exe のメタ文字があればブロックしファイル経由に誘導
 #                              (Volta shim が cmd.exe を経由し、複数行は 1 行目だけ実行・`>` は
 #                               空ファイル生成になる。PR #517 の `setTimeout(d` 混入 / 順位 477)
+#   "volta-multiline-arg-block" — (Windows のみ) node / npm / npx / pnpm / yarn に改行を含む引用符付きの
+#                              引数・`"$(cat file)"`・PowerShell の here-string を渡すとブロックし、ファイルか
+#                              stdin 経由に誘導 (Volta shim が cmd.exe を経由し、改行より後ろと続く引数を
+#                              黙って捨てる。PR #393 の PR 本文の欠落 / 順位 633 / ADR-095)
 #   "cargo-fmt-block" — (opt-in、既定では無効) cargo fmt / cargo-fmt / rustfmt をブロックし、
 #                              変更行だけを手で直す対処に誘導する。本リポジトリは rustfmt を
 #                              適用しておらず、`cargo fmt --all` は無関係な 134 ファイルを整形する
@@ -182,6 +186,7 @@ blocked_patterns = [
   "gh-repo-env-guard",
   "powershell-destructive-write-block",
   "node-eval-cmd-meta-block",
+  "volta-multiline-arg-block",
   "cargo-fmt-block",
   "script-runtime-block",
   "variable-write-target-block",
