@@ -151,6 +151,8 @@ actor 軸 (上記表) とは別の切り口として、**イベント種別軸**
 - **why**: 複数行 body をシェル引数で渡すと、シェルおよび `gh` CLI が受け取る argv の段階で改行が delimiter として解釈され、body が最初の改行近辺で partial 化する。truncation はエラーにならず PR が作成されてしまうため、後から body 欠落に気付く検出遅延コスト (= 取り消しコスト) が発生する。
 - **how**: PR body は常に scratch file 経由で渡す。(a) PR 作成時は `pnpm create-pr -- --title "..." --body-file <path>`、(b) 既存 PR の body 修正は `gh pr edit <N> --body-file <path>`、(c) scratch file は `__pr-body.md` (gitignore 対象、CLAUDE.md の scratch 命名規約に従う)。一次防衛として Claude auto-memory `feedback_pnpm_create_pr_body` が同 workaround を記録しており、本原則はその構造的予防層 (ADR からの逆引き reference) に当たる。
 
+切り詰めの原因は、2026-12-03 の実測で Volta の shim (`pnpm` / `node`) が引数を cmd.exe 経由で渡すことと分かった。複数行のテキスト全般の方針と、それを止める preset は [ADR-095](adr-095-multiline-text-via-file-or-stdin.md) にある。
+
 なお本原則は規範 (how) の codify に閉じ、自動 regression gate (`--body-file` が複数行 body で truncation しないことを担保する unit test) は別途 `cli-pr-monitor` の argv 組み立て層で test 化する (docs 層 = 本原則、test 層 = 別タスクの相補関係)。
 
 ## 影響

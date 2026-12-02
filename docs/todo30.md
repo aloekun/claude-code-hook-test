@@ -167,7 +167,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 >
 > - 順位 631: CLAUDE.md 案 #1 (Security fixes)、New Ways「最初の修正の前に攻撃面を列挙する」、CLAUDE.md 案 #6 (Analysis / report) のうち loop-monitor の判定。2026-12-02 に完了し、[ADR-093](adr/adr-093-inert-text-stripping-for-jj-presets.md) 決定 6 に記録した
 > - 順位 632: CLAUDE.md 案 #4 (Skills)、Features「Hooks」のうちスキルの同期。2026-12-02 に完了し、[ADR-094](adr/adr-094-skill-drift-session-start-reminder.md) に記録した
-> - 順位 633: CLAUDE.md 案 #2 (Shell environment)
+> - 順位 633: CLAUDE.md 案 #2 (Shell environment)。2026-12-03 に完了し、[ADR-095](adr/adr-095-multiline-text-via-file-or-stdin.md) と preset `volta-multiline-arg-block` にした
 >
 > 起票しなかったものと理由は次のとおり。
 >
@@ -180,23 +180,3 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > - New Ways「仕様が曖昧なら最初にヒアリングする」: memory、`grill-me` / `dig` スキル、[ADR-073](adr/adr-073-work-package-completion-boundary.md) 決定 5 で足りる。レポートが挙げた事例 (eslint 設定のコピー、シーンの言い換え) は別のリポジトリで起きた。
 >
 > 起票の前に、各項目の前提をコードと実測で確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 633: 複数行のテキストはファイル経由で渡す方針を ADR にする
-
-> **動機**: 複数行のテキストをコマンドの引数に直接書くと、Windows では経路ごとに違う壊れ方をする。`pnpm create-pr --body` は 1 行目で切れる ([ADR-028](adr/adr-028-pnpm-create-pr-gate.md) 原則 6 で `--body-file` に決めた)。Volta の `node -e` は cmd.exe を通り、`>` や `!` が解釈され、複数行は 1 行目だけが実行される (preset `node-eval-cmd-meta-block` が止める)。PowerShell の here-string は stdin として渡らず、ファイル経由に切り替えるまで試行が続いた (insights 2026-12-02)。どれも memory か個別の ADR に書かれているだけで、「複数行はファイルで渡す」という共通の方針を書いた場所が無い。なお insights の提案は「Bash ツールは cmd を通る」を前提にしていたが、Bash ツールは Git Bash で cmd を通らない。cmd を通るのは Volta の shim である。
->
-> **由来**: `[improvement]`。
->
-> **種類**: Tier 3 — ADR の新規作成。工数 S。
->
-> **参照**: [ADR-028](adr/adr-028-pnpm-create-pr-gate.md) 原則 6、[ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md)
-
-#### 作業計画
-
-- [ ] 新規 ADR を書く。複数行のテキスト (commit メッセージ、PR 本文、スクリプト) は scratchpad のファイルに書き、そのパスを渡す。根拠には上の経路ごとの壊れ方を挙げる。PR 本文は ADR-028 原則 6 を指し、中身は書き写さない ([ADR-081](adr/adr-081-single-fact-dispersion.md))
-- [ ] 機構で止めているもの (`node-eval-cmd-meta-block`) と止めていないもの (here-string など) を分け、止めていないものを機構にするかを ADR の中で判定する (ADR-042)
-- [ ] CLAUDE.md の ADR 索引に足す
-
-#### 完了基準
-
-- 新規 ADR があり、CLAUDE.md の ADR 索引から辿れる

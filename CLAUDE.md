@@ -96,6 +96,7 @@
 - [ADR-092: CI 時間に SLI を置き、週次レビューで測って、超過中は毎セッション改善に着手させる](docs/adr/adr-092-ci-time-sli.md) *(試験運用)*
 - [ADR-093: jj 系 preset の判定の前に、実行されない `-m` の値と heredoc の本文を外す](docs/adr/adr-093-inert-text-stripping-for-jj-presets.md)
 - [ADR-094: deploy 済みのスキルと skills リポジトリのずれを、SessionStart で知らせる](docs/adr/adr-094-skill-drift-session-start-reminder.md) *(試験運用)*
+- [ADR-095: 複数行のテキストは、ファイルか stdin で渡す](docs/adr/adr-095-multiline-text-via-file-or-stdin.md)
 
 ## 開発 convention / チェックリスト
 

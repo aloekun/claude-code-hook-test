@@ -230,6 +230,11 @@ mod tests {
             is_blocked_with(multi_line, &["node-eval-cmd-meta-block"]),
             cfg!(windows)
         );
+        let multi_line_arg = "pnpm create-pr -- --body 'line1\nline2'";
+        assert_eq!(
+            is_blocked_with(multi_line_arg, &["volta-multiline-arg-block"]),
+            cfg!(windows)
+        );
     }
 
     /// Windows 専用の一覧は既知の preset 名だけを指す (綴り違いで無言に効かなくなるのを防ぐ)。

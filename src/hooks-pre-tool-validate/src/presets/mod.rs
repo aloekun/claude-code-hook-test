@@ -20,7 +20,7 @@ pub(crate) use jj::{
 pub(crate) use safety::{
     preset_exe_help_block, preset_node_eval_cmd_meta, preset_polling_anti_pattern,
     preset_powershell_destructive_write, preset_script_runtime, preset_secret_detection,
-    preset_variable_write_target, preset_wsl_direct,
+    preset_variable_write_target, preset_volta_multiline_arg, preset_wsl_direct,
 };
 
 /// **telemetry の source tag に出してよい名前の全量。**
@@ -51,6 +51,7 @@ pub(crate) const KNOWN_PRESET_NAMES: &[&str] = &[
     "script-runtime-block",
     "variable-write-target-block",
     "wsl-direct-block",
+    "volta-multiline-arg-block",
 ];
 
 /// Windows でだけ有効にする preset。原因が Windows 固有 (Volta の shim が cmd.exe を経由する等) で、
@@ -58,7 +59,8 @@ pub(crate) const KNOWN_PRESET_NAMES: &[&str] = &[
 ///
 /// 無効化は [`preset_applies_on_this_os`] を通して `build_blocked_patterns` で行う。preset 関数の
 /// 中で空を返さないのは、パターン自体を両 OS のテストで検査できるようにするため。
-pub(crate) const WINDOWS_ONLY_PRESET_NAMES: &[&str] = &["node-eval-cmd-meta-block"];
+pub(crate) const WINDOWS_ONLY_PRESET_NAMES: &[&str] =
+    &["node-eval-cmd-meta-block", "volta-multiline-arg-block"];
 
 /// この OS で `name` の preset を有効にするか。
 pub(crate) fn preset_applies_on_this_os(name: &str) -> bool {
@@ -101,6 +103,7 @@ pub(crate) fn default_preset_names() -> Vec<String> {
         "secret-detection".to_string(),
         "powershell-destructive-write-block".to_string(),
         "node-eval-cmd-meta-block".to_string(),
+        "volta-multiline-arg-block".to_string(),
     ]
 }
 
@@ -134,6 +137,7 @@ pub(crate) fn resolve_preset_or_custom(name: &str) -> (String, Vec<BlockedPatter
         "script-runtime-block" => (name.to_string(), preset_script_runtime()),
         "variable-write-target-block" => (name.to_string(), preset_variable_write_target()),
         "wsl-direct-block" => (name.to_string(), preset_wsl_direct()),
+        "volta-multiline-arg-block" => (name.to_string(), preset_volta_multiline_arg()),
         custom => (CUSTOM_BLOCK_SOURCE.to_string(), custom_regex_pattern(custom)),
     }
 }
