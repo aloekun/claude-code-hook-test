@@ -101,6 +101,17 @@ system_message_enabled = true
 enabled = true
 system_message_enabled = true
 
+# [session_start.skill_drift_reminder]
+# - ADR-094: skills リポジトリ (`$CLAUDE_SKILLS_REPO`) 直下の自作スキルの SKILL.md と、
+#   `~/.claude/skills/` に deploy した SKILL.md を比べ、内容が違う / deploy されていないスキルの
+#   名前を出して `/skill-sync-check` を案内する。コピーはしない。
+#   `$CLAUDE_SKILLS_REPO` が未設定・存在しないときは何も出さない (fail-open)。
+# - `~/.claude/skills/` はプロジェクトをまたいで共有されるため、本リポジトリだけで有効にし、
+#   派生プロジェクトには section を置かない (code default は unwrap_or(false)、ADR-039 opt-in)。
+[session_start.skill_drift_reminder]
+enabled = true
+system_message_enabled = true
+
 # ─── PreToolUse: コマンド検証 ───
 
 [pre_tool_validate]

@@ -9,6 +9,7 @@
 //!   5. Weekly review reminder (ADR-031 Phase C): `weekly_review` module
 //!   6. Monthly review reminder (ADR-062, WP-12 step 2/3): `monthly_review` module
 //!   7. CI 時間 SLI 超過の着手指示 (ADR-092): `ci_sli` module
+//!   8. deploy 済みスキルと skills リポジトリのずれの通知 (ADR-094): `skill_drift` module
 //!
 //! 旧 3. PR monitor catch-up (Bb-3) は WP-17 PR 3 で撤去 — park/wakeup モデルの廃止に伴い
 //! 「park 失効の救済」という役割ごと dead code になった (ADR-018 amendment 参照)。
@@ -31,6 +32,7 @@ mod jj_helpers;
 mod monthly_review;
 mod past_time;
 mod reaper;
+mod skill_drift;
 mod staleness;
 mod weekly_review;
 
@@ -38,6 +40,7 @@ use ci_sli::compute_ci_sli_nudge;
 use hooks_config::read_hooks_config;
 use monthly_review::compute_monthly_review_reminder_nudge;
 use reaper::compute_reaper_nudge;
+use skill_drift::compute_skill_drift_nudge;
 use staleness::{compute_staleness_nudge, compute_workspace_stale_nudge};
 use weekly_review::compute_weekly_review_reminder_nudge;
 
@@ -159,8 +162,8 @@ fn append_cwd_nudges(
     append_review_reminder_nudges(context, session_id, cwd, session_start, now_unix)
 }
 
-/// weekly / monthly review reminder と CI 時間 SLI 超過の指示 (ADR-092) を評価して `context` に
-/// 追記し、発火した systemMessage を合成して返す。3 つは同型 (additionalContext + 任意 systemMessage) で、
+/// weekly / monthly review reminder、CI 時間 SLI 超過の指示 (ADR-092)、スキルのずれの通知 (ADR-094) を
+/// 評価して `context` に追記し、発火した systemMessage を合成して返す。4 つは同型 (additionalContext + 任意 systemMessage) で、
 /// systemMessage スロットが出力 JSON に 1 つのため合成する。各 config は独立に opt-in される。
 ///
 /// takt の子セッション (active な takt run がある間に起動したセッション) では、どちらも出さない
@@ -202,6 +205,14 @@ fn append_review_reminder_nudges(
             context.push_str(&ci_sli_nudge.additional_context);
             record_nudge_firing("ci_sli_reminder", session_id);
             system_messages.extend(ci_sli_nudge.system_message);
+        }
+    }
+    if let Some(skill_drift_config) = session_start.skill_drift_reminder.as_ref() {
+        if let Some(skill_drift_nudge) = compute_skill_drift_nudge(skill_drift_config) {
+            context.push_str("\n\n");
+            context.push_str(&skill_drift_nudge.additional_context);
+            record_nudge_firing("skill_drift_reminder", session_id);
+            system_messages.extend(skill_drift_nudge.system_message);
         }
     }
     combine_system_messages(system_messages)
@@ -515,7 +526,8 @@ mod tests {
     }
 
     /// 3 つの reminder を必ず発火させる設定 (last-run ファイルが無い = 未実行として stale。
-    /// CI SLI は [`write_ci_sli_breach`] で超過の記録を置いたときに発火する)。
+    /// CI SLI は [`write_ci_sli_breach`] で超過の記録を置いたときに発火する)。skill drift は
+    /// 実環境の `$CLAUDE_SKILLS_REPO` とホームを読むので、ここでは無効にする。
     fn always_firing_reminders() -> hooks_config::SessionStartConfig {
         hooks_config::SessionStartConfig {
             staleness: None,
@@ -534,6 +546,7 @@ mod tests {
                 enabled: Some(true),
                 system_message_enabled: Some(true),
             }),
+            skill_drift_reminder: None,
         }
     }
 

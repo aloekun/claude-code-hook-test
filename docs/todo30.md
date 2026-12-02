@@ -166,7 +166,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > 対象は `/insights` のレポート (2026-10-13〜12-01 の 56 セッションを分析) の「Suggested CLAUDE.md Additions」6 件、「Existing CC Features to Try」3 件、「New Ways to Use Claude Code」3 件である。CLAUDE.md は新規の convention を持たない ([ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md)) ので、採用した提案は ADR の更新か機構に置き換えた。ユーザーが採用したのは次の 3 件で、重なる提案は 1 件にまとめた。
 >
 > - 順位 631: CLAUDE.md 案 #1 (Security fixes)、New Ways「最初の修正の前に攻撃面を列挙する」、CLAUDE.md 案 #6 (Analysis / report) のうち loop-monitor の判定。2026-12-02 に完了し、[ADR-093](adr/adr-093-inert-text-stripping-for-jj-presets.md) 決定 6 に記録した
-> - 順位 632: CLAUDE.md 案 #4 (Skills)、Features「Hooks」のうちスキルの同期
+> - 順位 632: CLAUDE.md 案 #4 (Skills)、Features「Hooks」のうちスキルの同期。2026-12-02 に完了し、[ADR-094](adr/adr-094-skill-drift-session-start-reminder.md) に記録した
 > - 順位 633: CLAUDE.md 案 #2 (Shell environment)
 >
 > 起票しなかったものと理由は次のとおり。
@@ -180,27 +180,6 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > - New Ways「仕様が曖昧なら最初にヒアリングする」: memory、`grill-me` / `dig` スキル、[ADR-073](adr/adr-073-work-package-completion-boundary.md) 決定 5 で足りる。レポートが挙げた事例 (eslint 設定のコピー、シーンの言い換え) は別のリポジトリで起きた。
 >
 > 起票の前に、各項目の前提をコードと実測で確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 632: deploy 済みのスキルと skills リポジトリのずれを、SessionStart で知らせる
-
-> **動機**: weekly-review の CI SLI の測定 ([ADR-092](adr/adr-092-ci-time-sli.md)) が、何も言わずに飛ばされた。`~/.claude/skills/` に deploy したスキルが skills リポジトリ (`$CLAUDE_SKILLS_REPO`) より古かったためで、ユーザーが指摘するまで気づかなかった。ずれを確かめる `skill-sync-check` スキルはあるが、呼ばない限り走らない (insights 2026-12-02)。
->
-> **由来**: `[improvement]`。
->
-> **種類**: Tier 2 — `hooks-session-start` の機能追加。止めずに知らせるだけなので Tier 1 ではない。工数 M。
->
-> **参照**: [ADR-031](adr/adr-031-weekly-review-pipeline.md) (SessionStart の reminder)、[ADR-059](adr/adr-059-hook-system-message-visibility.md)、[ADR-039](adr/adr-039-experimental-feature-standard-pattern.md)
-
-#### 作業計画
-
-- [ ] 新規 ADR を書く。比べる対象 (skills リポジトリにあるスキルだけ。`external-skills.json` の外部スキルや、`~/.claude/skills/` にしか無いものは除く)、比べ方 (ファイルの内容)、知らせ方 (systemMessage と additionalContext、ADR-059)、確かめられないとき (`$CLAUDE_SKILLS_REPO` が未設定、リポジトリが無い) の扱いを決める
-- [ ] 派生プロジェクトにも deploy される hook なので、有効にする条件 (`hooks-config.toml` の opt-in か、`$CLAUDE_SKILLS_REPO` があるときだけか) を着手時に決める
-- [ ] `hooks-session-start` に検査を足し、ずれたスキル名と `/skill-sync-check` の案内を出す。判定は純関数にしてテストで固定する
-- [ ] CLAUDE.md の ADR 索引に新規 ADR を足す
-
-#### 完了基準
-
-- skills リポジトリと deploy 済みのスキルがずれているセッションで、SessionStart がずれたスキル名を知らせ、その判定がテストで固定されている
 
 ### 順位 633: 複数行のテキストはファイル経由で渡す方針を ADR にする
 

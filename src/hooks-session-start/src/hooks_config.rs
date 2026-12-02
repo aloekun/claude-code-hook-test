@@ -85,12 +85,25 @@ pub(crate) struct CiSliReminderConfig {
     pub(crate) system_message_enabled: Option<bool>,
 }
 
+/// ADR-094: deploy 済みのスキルと skills リポジトリの SKILL.md のずれを知らせる nudge。
+///
+/// `[session_start.skill_drift_reminder]` section 不在 / `enabled` 未設定では完全 skip (ADR-039 opt-in)。
+/// `~/.claude/skills/` はプロジェクトをまたいで共有されるので、本リポジトリだけで有効にし、
+/// 派生プロジェクトには section を置かない (同じずれを重ねて知らせない、ADR-094 決定 5)。
+#[derive(Deserialize)]
+pub(crate) struct SkillDriftReminderConfig {
+    pub(crate) enabled: Option<bool>,
+    /// systemMessage (ユーザー可視 1 行、ADR-059) を出すか。source default OFF。
+    pub(crate) system_message_enabled: Option<bool>,
+}
+
 #[derive(Deserialize, Default)]
 pub(crate) struct SessionStartConfig {
     pub(crate) staleness: Option<StalenessConfig>,
     pub(crate) weekly_review_reminder: Option<WeeklyReviewReminderConfig>,
     pub(crate) monthly_review_reminder: Option<MonthlyReviewReminderConfig>,
     pub(crate) ci_sli_reminder: Option<CiSliReminderConfig>,
+    pub(crate) skill_drift_reminder: Option<SkillDriftReminderConfig>,
 }
 
 #[derive(Deserialize, Default)]
