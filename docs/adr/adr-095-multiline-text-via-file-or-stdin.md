@@ -46,6 +46,9 @@
 | shim のコマンドに渡す、改行を含む引用符付きの引数 | preset `volta-multiline-arg-block` (本 ADR) |
 | shim のコマンドに渡す `"$(cat file)"` / `"$(<file)"` (PR #393 の形。改行は実行時に入る) | 同上 |
 | shim のコマンドに PowerShell の here-string を直接書いた引数 (`@'` で行が終わる) | 同上 |
+| shim のコマンドに渡す、実行時に改行になるエスケープ (bash の `$'a\nb'`、PowerShell の `` "a`nb" ``) | 同上 |
+
+引用の前に文字が付いた引数 (`--body="$(cat f)"`) も同じに止める。`\` と `` ` `` は sh と PowerShell でエスケープかただの文字かが入れ替わるので、両方の読み方で探し、どちらかで見つかれば止める ([ADR-043](adr-043-security-gates-fail-closed.md))。この 2 点は PR #676 のレビューで見つかった抜け道で、[ADR-093](adr-093-inert-text-stripping-for-jj-presets.md) 決定 6 の手順で同じ系統の変種をまとめて塞いだ。
 
 `volta-multiline-arg-block` は既定で有効にし、Windows でだけ効かせる ([ADR-042](adr-042-rule-vs-mechanism-boundary.md): 形が決まっていて機械で判定できる)。壊れ方が終了コード 0 で、実行結果からは気づけないので、規約に置かずに止める。判定の詳細は `src/hooks-pre-tool-validate/src/presets/safety/volta_multiline.rs` の doc にある。
 
