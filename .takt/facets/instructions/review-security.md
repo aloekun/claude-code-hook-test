@@ -50,6 +50,10 @@ If you cannot articulate the third bullet, the finding is speculative — downgr
 4. Classify each verified concern as blocking or non-blocking
 5. If there is even one blocking concern with a concrete exploit path, judge as REJECT
 
+## Re-reviewing a bypass fix
+
+When the diff fixes a bypass of a command-string parser or an allow/deny decision, check the variant families listed in `.takt/facets/instructions/fix.md` § "Bypass findings: enumerate the variant family before fixing" all at once, rather than only the form the previous finding named. Report every variant that still slips past the fixed code in this one review. Finding them one per iteration is what made the PR #667 / #671 loop run four rounds. If the fix report has a `### Variant enumeration` section, check that the variants it marks as not applicable really cannot reach the code path.
+
 ## Docs-only changes: trust boundary criterion
 
 When the diff qualifies as **docs-only** under [ADR-035](../../../docs/adr/adr-035-doc-evaluation-policy.md) (path basis + diff content basis both satisfied), apply the trust boundary criterion below instead of the full security review.

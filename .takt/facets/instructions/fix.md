@@ -35,6 +35,26 @@ A deterministic Rust gate re-checks your fix diff after this step — but its sh
 - **Minimal remedy (ADR-068)**: when a finding lists multiple remedy options, or its wording admits several depths of response, choose the **least destructive remedy that resolves the finding**. A finding about comment/doc accuracy is fixed by correcting the comment, not by restructuring the code the comment describes. Do not escalate remedy depth across iterations of the same `family_tag` on your own judgment (the 2026-08-02 incident: iteration 2 reworded doc comments, iteration 3 deleted two whole crates for the same finding family).
 - **Design-level remedies are not yours to apply (ADR-068)**: if the only remedy that would resolve a finding is to **revert or remove the PR's main additions** (delete files/crates the PR adds, remove workspace members, mass-delete added code), do NOT apply it. Report it under `## Work results` -> `### Design-level remedy (escalated)` with the finding id and why lesser remedies don't resolve it, then leave the finding unfixed. Reverting the PR is a scope decision owned by the driver, not the fix step. A deterministic backstop (ADR-068 fix-regression check) blocks such pushes anyway -- applying the revert wastes the iteration and guts the PR.
 
+## Bypass findings: enumerate the variant family before fixing (ADR-093)
+
+When a finding reports a **bypass of a command-string parser or an allow/deny decision** (e.g. a guard in `src/hooks-pre-tool-validate/` that a crafted command slips past), the `family_tag` is not the one input the reviewer wrote down. It is every shell form that reaches the same decision. Fixing only the reported form is how PR #667 / #671 went through four REJECT rounds: each fix closed one bypass and the next review found its neighbor.
+
+Before editing the code:
+
+1. List the variants below that can reach the same code path:
+   - leading environment-variable assignments (`FOO=1 cmd`, `JJ_EDITOR=... jj describe`)
+   - heredocs, including quoted vs. unquoted delimiters and a heredoc piped onward (`cat <<'EOF' | sh`)
+   - a pipe into a reader on the allowlist, or out of it into an interpreter
+   - abbreviated long options (`--edi` for `--edit`, `--interact`)
+   - PowerShell here-strings (`@'...'@` and the expanding `@"..."@`)
+   - subcommand position: a different subcommand, or a global option, placed under or around an allowlisted command name (`git -c ... commit`, `jj describe --config ...`, `pnpm exec awk`)
+   - quoting that differs between `cmd.exe` and `sh`
+2. For each variant that the current code lets through, add a test that fails before your fix. For a variant that the current code already blocks, add a regression test that passes both before and after your fix. The test accompanies the fix; it does not replace it (see "Fix principles").
+3. Fix so that all of those tests pass, preferring the fail-closed direction: when unsure, the guard keeps blocking (ADR-043).
+4. In `## Work results`, under a `### Variant enumeration` sub-heading, list each variant with its test name, or with the reason it cannot reach this code path.
+
+This list is the single source for the variant families. Other facets and ADR-093 point here instead of copying it (ADR-081).
+
 ## Report reference policy
 
 - Use the latest review reports in the Report Directory as primary evidence.

@@ -165,7 +165,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 > 対象は `/insights` のレポート (2026-10-13〜12-01 の 56 セッションを分析) の「Suggested CLAUDE.md Additions」6 件、「Existing CC Features to Try」3 件、「New Ways to Use Claude Code」3 件である。CLAUDE.md は新規の convention を持たない ([ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md)) ので、採用した提案は ADR の更新か機構に置き換えた。ユーザーが採用したのは次の 3 件で、重なる提案は 1 件にまとめた。
 >
-> - 順位 631: CLAUDE.md 案 #1 (Security fixes)、New Ways「最初の修正の前に攻撃面を列挙する」、CLAUDE.md 案 #6 (Analysis / report) のうち loop-monitor の判定
+> - 順位 631: CLAUDE.md 案 #1 (Security fixes)、New Ways「最初の修正の前に攻撃面を列挙する」、CLAUDE.md 案 #6 (Analysis / report) のうち loop-monitor の判定。2026-12-02 に完了し、[ADR-093](adr/adr-093-inert-text-stripping-for-jj-presets.md) 決定 6 に記録した
 > - 順位 632: CLAUDE.md 案 #4 (Skills)、Features「Hooks」のうちスキルの同期
 > - 順位 633: CLAUDE.md 案 #2 (Shell environment)
 >
@@ -175,33 +175,11 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > - CLAUDE.md 案 #5 (Story repos): このリポジトリの対象外。
 > - CLAUDE.md 案 #6 の transcript の部分と、New Ways「レポートを 1 回で出す」: 同じ依頼が 2 回来るのは takt の Phase 2 (レポート生成) の仕様で、プロンプトの重複ではない ([ADR-048](adr/adr-048-facet-findings-handoff-markdown-contract.md))。巨大な行は `src/cli-merge-pipeline/src/feedback/transcript_compact.rs` が既に縮約しており、2026-12-02 の実測で filter 済み transcript は 197 行・260 KB・1 行最大 13.7 KB だった。記録の量は順位 617 が扱う。日本語の報告は [ADR-091](adr/adr-091-stop-report-language.md) と `pnpm lint:takt-facets` が強制している。
 > - Features「Hooks」のうち `.rs` の編集ごとの `cargo test`: 編集後の lint は PostToolUse に、Rust のテストは push の品質ゲート (`push-runner-config.toml` の `rust-lint-test` group、`cargo nextest`) にある。Stop の品質ゲート ([ADR-004](adr/adr-004-stop-hook-quality-gate.md)) は Rust のテストを回さない。編集ごとに回すと遅くなるだけで、捕まえられるものは増えない。
-> - Features「Custom Skills」(bypass-sweep): 抜け道の連鎖は takt の pre-push fix step で起きており、そこではスキルが呼ばれない。順位 631 で facet に入れる。
+> - Features「Custom Skills」(bypass-sweep): 抜け道の連鎖は takt の pre-push fix step で起きており、そこではスキルが呼ばれない。順位 631 で facet に入れた。
 > - Features「Headless Mode」: takt が既に claude を headless で起動している。置き換えると [ADR-015](adr/adr-015-push-runner-takt-migration.md) / [ADR-030](adr/adr-030-deterministic-post-merge-feedback.md) に逆行する。
 > - New Ways「仕様が曖昧なら最初にヒアリングする」: memory、`grill-me` / `dig` スキル、[ADR-073](adr/adr-073-work-package-completion-boundary.md) 決定 5 で足りる。レポートが挙げた事例 (eslint 設定のコピー、シーンの言い換え) は別のリポジトリで起きた。
 >
 > 起票の前に、各項目の前提をコードと実測で確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 631: 指摘された抜け道と同系統の変種を、直す前に列挙してテストにする
-
-> **動機**: 順位 620 / 629 (PR #667 / #671) で jj guard と `inert_text` を強化したとき、pre-push のレビューが 4 回続けて REJECT した。fix step は指摘された抜け道を 1 つずつ塞ぎ、次の回にその隣の抜け道が見つかった (拒否リストの fail-open、パイプに渡した heredoc、許可リストにある名前の下のサブコマンド、PowerShell の here-string、略記した git の long option)。loop-monitor の judge (haiku) は一度 Healthy と判定し、次の回で Unproductive に改めた。判定基準には「修正と同じ速さで新しい blocking finding が出る」が書かれているが、隣接する変種が毎回出る形に judge が当てはめられなかった。memory の「parser の finding は入力空間全体を一度に固める」は対話セッションにしか効かず、takt の fix step には届いていない (insights 2026-12-02)。
->
-> **由来**: `[improvement]`。
->
-> **種類**: Tier 3 — takt facet の instruction と ADR の追記。工数 S。
->
-> **参照**: PR #667、PR #671、[ADR-093](adr/adr-093-inert-text-stripping-for-jj-presets.md)、[ADR-068](adr/adr-068-fix-step-authority-boundary.md)、[ADR-043](adr/adr-043-security-gates-fail-closed.md)
-
-#### 作業計画
-
-- [ ] `.takt/facets/instructions/fix.md` に、コマンド文字列の解析や許可判定への指摘を直すときの手順を書く。先に同系統の変種 (env 変数の前置、heredoc とそのパイプ、許可リストにある読み手へのパイプ、略記した long option、PowerShell の here-string、サブコマンドの位置、cmd と sh のクォートの違い) を列挙し、それぞれに失敗するテストを書いてから直す。対象外とした変種は、fix のレポートに理由を書く。変種の一覧はここにだけ置く ([ADR-081](adr/adr-081-single-fact-dispersion.md))
-- [ ] `review-security.md` に、修正後の差分を見るときは `fix.md` の一覧で塞がっていない変種を探す、と書く
-- [ ] `loop-monitor-reviewers-fix.md` の Unproductive の基準に、例として「前の回の修正の隣で、同系統の新しい blocking finding が出た」を足す。judge のモデル (haiku) は変えない。誤判定が続けば、モデルを上げる案を改めて検討する
-- [ ] ADR-093 に、変種の列挙を fix step に持たせた理由を追記し、一覧は `fix.md` を指す
-- [ ] `pnpm lint:takt-facets` が通ることを確かめる
-
-#### 完了基準
-
-- fix / review-security / loop-monitor の 3 つの facet に上の指示があり、ADR-093 から変種の一覧へ辿れる
 
 ### 順位 632: deploy 済みのスキルと skills リポジトリのずれを、SessionStart で知らせる
 

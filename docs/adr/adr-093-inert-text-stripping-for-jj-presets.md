@@ -2,7 +2,7 @@
 
 ## ステータス
 
-採用 (2026-11-28)
+採用 (2026-11-28) / 追記 (2026-12-02: 決定 6 — 抜け道の指摘は同系統の変種を列挙してから直す)
 
 > jj 系の preset (名前が `jj-` で始まるもの) は、`-m` / `--message` の引用された値と、区切り語を引用した heredoc の本文を外した文字列で照合する。外してよい受け手は許可リストで決め、外した後に字句解析器で元と同じコマンドかを確かめる。どちらかで疑わしければ外さず、元の文字列で判定する (ADR-043)。
 
@@ -61,6 +61,17 @@ jj は大域オプションをサブコマンドの**後ろ**でも受け付け�
 ### 5. 外した結果が元と同じコマンドかを確かめる
 
 外す前後の文字列を、削除ガードの字句解析器 (`deletion_guard::lex_segments`) で語に分ける。`-m` の値と heredoc の本文の他に違いがあれば、外すのをやめて元の文字列で判定する。外す走査が引用符やコメントを読み違えても、本物のコマンドを隠す側には倒れない。
+
+### 6. 抜け道の指摘は、同系統の変種を列挙してから直す (2026-12-02 追記、順位 631)
+
+本 ADR の実装 (PR #667) と決定 4 の追加 (PR #671) では、pre-push のレビューが 4 回続けて REJECT した (insights 2026-12-02 の集計)。fix step は指摘された形を 1 つずつ塞ぎ、次の回にその隣の形 (拒否リストの fail-open、パイプに渡した heredoc、許可リストにある名前の下のサブコマンド、PowerShell の here-string、略記した long option) が見つかった。loop-monitor の judge は一度 Healthy と判定し、次の回で Unproductive に改めた。
+
+そこで、コマンド文字列の解析や許可判定への抜け道の指摘は、直す前に同系統の変種を列挙し、今のコードが通す変種には修正前に失敗するテストを、すでに止まる変種には修正の前後で通る回帰テストを書いてから直す。変種の一覧は `.takt/facets/instructions/fix.md` の「Bypass findings: enumerate the variant family before fixing」節にだけ置き、ここには書き写さない ([ADR-081](adr-081-single-fact-dispersion.md))。review-security facet は修正後の差分を同じ一覧で一度に確かめ、loop-monitor facet は「前の回に塞いだ形の隣で新しい blocking finding が出る」ことを Unproductive の例として扱う。
+
+退けた案:
+
+- 対話セッション用のスキル (insights 2026-12-02 の bypass-sweep 案)。抜け道の連鎖は takt の pre-push fix step で起きており、そこではスキルが呼ばれない
+- loop-monitor の judge のモデルを haiku から上げる。先に判定基準を具体的にし、それでも誤判定が続けば検討する
 
 ## 結果
 
