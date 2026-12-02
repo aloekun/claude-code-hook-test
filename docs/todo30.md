@@ -174,7 +174,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > - CLAUDE.md 案 #3 (jj workflow): bookmark が無いとき、push-runner の `bookmark_check` は push の前に 1 秒未満で止まり、`jj bookmark create <name> -r @` を案内する (2026-12-02 に本 PR の push で確認)。失うのは再実行 1 回だけで、規約にするほどの損失はない。`gh pr view` に PR 番号を渡す件は #672 でテストに固定した。
 > - CLAUDE.md 案 #5 (Story repos): このリポジトリの対象外。
 > - CLAUDE.md 案 #6 の transcript の部分と、New Ways「レポートを 1 回で出す」: 同じ依頼が 2 回来るのは takt の Phase 2 (レポート生成) の仕様で、プロンプトの重複ではない ([ADR-048](adr/adr-048-facet-findings-handoff-markdown-contract.md))。巨大な行は `src/cli-merge-pipeline/src/feedback/transcript_compact.rs` が既に縮約しており、2026-12-02 の実測で filter 済み transcript は 197 行・260 KB・1 行最大 13.7 KB だった。記録の量は順位 617 が扱う。日本語の報告は [ADR-091](adr/adr-091-stop-report-language.md) と `pnpm lint:takt-facets` が強制している。
-> - Features「Hooks」のうち `.rs` の編集ごとの `cargo test`: 編集後の lint は PostToolUse に、テストは Stop の品質ゲート ([ADR-004](adr/adr-004-stop-hook-quality-gate.md)) にある。編集ごとに回すと遅くなるだけで、捕まえられるものは増えない。
+> - Features「Hooks」のうち `.rs` の編集ごとの `cargo test`: 編集後の lint は PostToolUse に、Rust のテスト (`cargo test`) は push の品質ゲート (`push-runner-config.toml`) にある。Stop の品質ゲート ([ADR-004](adr/adr-004-stop-hook-quality-gate.md)) が回すのは clippy と JS のテスト (`pnpm test`) までで、`cargo test` は回さない。編集ごとに回すと遅くなるだけで、捕まえられるものは増えない。
 > - Features「Custom Skills」(bypass-sweep): 抜け道の連鎖は takt の pre-push fix step で起きており、そこではスキルが呼ばれない。順位 631 で facet に入れる。
 > - Features「Headless Mode」: takt が既に claude を headless で起動している。置き換えると [ADR-015](adr/adr-015-push-runner-takt-migration.md) / [ADR-030](adr/adr-030-deterministic-post-merge-feedback.md) に逆行する。
 > - New Ways「仕様が曖昧なら最初にヒアリングする」: memory、`grill-me` / `dig` スキル、[ADR-073](adr/adr-073-work-package-completion-boundary.md) 決定 5 で足りる。レポートが挙げた事例 (eslint 設定のコピー、シーンの言い換え) は別のリポジトリで起きた。
