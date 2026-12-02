@@ -66,7 +66,7 @@ jj は大域オプションをサブコマンドの**後ろ**でも受け付け�
 
 本 ADR の実装 (PR #667) と決定 4 の追加 (PR #671) では、pre-push のレビューが 4 回続けて REJECT した (insights 2026-12-02 の集計)。fix step は指摘された形を 1 つずつ塞ぎ、次の回にその隣の形 (拒否リストの fail-open、パイプに渡した heredoc、許可リストにある名前の下のサブコマンド、PowerShell の here-string、略記した long option) が見つかった。loop-monitor の judge は一度 Healthy と判定し、次の回で Unproductive に改めた。
 
-そこで、コマンド文字列の解析や許可判定への抜け道の指摘は、直す前に同系統の変種を列挙し、当てはまる変種ごとに失敗するテストを書いてから直す。変種の一覧は `.takt/facets/instructions/fix.md` の「Bypass findings: enumerate the variant family before fixing」節にだけ置き、ここには書き写さない ([ADR-081](adr-081-single-fact-dispersion.md))。review-security facet は修正後の差分を同じ一覧で一度に確かめ、loop-monitor facet は「前の回に塞いだ形の隣で新しい blocking finding が出る」ことを Unproductive の例として扱う。
+そこで、コマンド文字列の解析や許可判定への抜け道の指摘は、直す前に同系統の変種を列挙し、今のコードが通す変種には修正前に失敗するテストを、すでに止まる変種には修正の前後で通る回帰テストを書いてから直す。変種の一覧は `.takt/facets/instructions/fix.md` の「Bypass findings: enumerate the variant family before fixing」節にだけ置き、ここには書き写さない ([ADR-081](adr-081-single-fact-dispersion.md))。review-security facet は修正後の差分を同じ一覧で一度に確かめ、loop-monitor facet は「前の回に塞いだ形の隣で新しい blocking finding が出る」ことを Unproductive の例として扱う。
 
 退けた案:
 

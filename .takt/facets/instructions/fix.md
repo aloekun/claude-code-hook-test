@@ -49,7 +49,7 @@ Before editing the code:
    - PowerShell here-strings (`@'...'@` and the expanding `@"..."@`)
    - subcommand position: a different subcommand, or a global option, placed under or around an allowlisted command name (`git -c ... commit`, `jj describe --config ...`, `pnpm exec awk`)
    - quoting that differs between `cmd.exe` and `sh`
-2. For each variant that applies, add a test that fails before your fix. The test accompanies the fix; it does not replace it (see "Fix principles").
+2. For each variant that the current code lets through, add a test that fails before your fix. For a variant that the current code already blocks, add a regression test that passes both before and after your fix. The test accompanies the fix; it does not replace it (see "Fix principles").
 3. Fix so that all of those tests pass, preferring the fail-closed direction: when unsure, the guard keeps blocking (ADR-043).
 4. In `## Work results`, under a `### Variant enumeration` sub-heading, list each variant with its test name, or with the reason it cannot reach this code path.
 
