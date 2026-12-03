@@ -180,3 +180,69 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > - New Ways「仕様が曖昧なら最初にヒアリングする」: memory、`grill-me` / `dig` スキル、[ADR-073](adr/adr-073-work-package-completion-boundary.md) 決定 5 で足りる。レポートが挙げた事例 (eslint 設定のコピー、シーンの言い換え) は別のリポジトリで起きた。
 >
 > 起票の前に、各項目の前提をコードと実測で確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
+
+## post-merge feedback (#674〜#676) の採否から起票 (2026-12-03)
+
+> 対象は #674〜#676 の feedback report (候補 6 件) と、同じセッションの作業中に繰り返し起きた問題である。ユーザーが採用したのは次の 2 件。
+>
+> - 順位 634: どの report にも提案として出ていない。4 本の report (#673〜#676) が、実在しない `.failed` マーカーに触れていたことから拾った。
+> - 順位 635: #676 Tier 1 #1 (merge の処理に `deploy:hooks` を入れる) の代わり。誤ブロックはマージより前 (bookmark 作成時) に起きたので、マージ後に配っても防げない。原因の「知らない preset 名を正規表現として扱う」に直接手を入れる。
+>
+> 却下したのは次のとおり。#674 の 2 件 (復旧時の PR 番号の照合、`merge-pr` の位置引数のテスト) は、#674 が docs-only の PR なので採否判断ごと行わない。#675 Tier 2 #1 (skill_drift の配線テスト) は、配線がほかの 3 つの通知と同じ形で、偽リポジトリでの実走で確かめたため。#676 Tier 2 #2 (受け入れた誤検知を名前付きのテストで固定する) は、heredoc 本文の形はテスト済みで、[ADR-095](adr/adr-095-multiline-text-via-file-or-stdin.md) § 結果で受け入れを決めており、実害が無いため。#676 の Tier 3 (受け入れた誤検知の一覧を ADR-095 に書く) は § 結果に書いてあり、Tier 3 でしか拾えないものではない。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
+
+### 順位 634: feedback の復旧 hook が、takt の子セッションで実行中のマーカーを失敗として伝えない
+
+> **動機**: #673〜#676 の 4 本すべてで、post-merge feedback の report が「`<pr>.md.failed` マーカーが残っている」と書き、復旧手順まで載せた。どれもマーカーは実在せず、feedback は成功していた。そのたびに人がマーカーの有無を確かめた。
+>
+> **由来**: `[defect:G2]`。hook にはテストの場があったが、takt の子セッションという入力を覆っていなかった。
+>
+> **種類**: Tier 1 — hook の発火条件の修正。工数 S。
+>
+> **参照**: #676、`src/hooks-user-prompt-feedback-recovery/src/main.rs` (`main` L127)、`src/cli-merge-pipeline/src/feedback/markers.rs` (`write_pending_marker` L73)、`src/lib-takt-runs/src/lib.rs` (`takt_subsession_active` L52)、[ADR-030](adr/adr-030-deterministic-post-merge-feedback.md)
+
+#### 背景
+
+2026-12-03 にコードで確かめた。`pnpm merge-pr` は、異常終了でも復旧できるよう、feedback の takt を起動する前に仮の `.failed` マーカーを書き、成功したときに消す (`markers.rs` の `write_pending_marker` / `cleanup_failed_marker`)。takt が起動する claude の子セッションでも UserPromptSubmit hook が発火する。`hooks-user-prompt-feedback-recovery` は子セッションを区別しないので、実行中の仮マーカーを失敗として additionalContext に出す。分析役のモデルがそれを読んで report に書く。hooks-session-start と hooks-stop-quality は `lib_takt_runs::takt_subsession_active` で子セッションを除いているが、この hook には無い。
+
+#### 設計決定
+
+- 子セッションの判定は `lib_takt_runs` を使い、新しい判定を作らない
+- 着手時判断: `takt_subsession_active` は「running の takt run がある」ことしか見ないので、`pnpm push` の takt が走っている間は、メインのセッションでも本物の失敗マーカーの通知が遅れる。遅れを受け入れるか、仮マーカーの理由 (pending) と並行起動 guard の lock で「実行中」を見分けるかを決める。受け入れる場合は、次の入力で通知されることを doc に書く
+
+- [ ] takt の run が running のとき hook が何も出さないことを示すテストを足す (先に落ちることを確かめる)
+- [ ] hook に子セッションの判定を入れる
+- [ ] merge-pr を 1 回実走し、report にマーカーへの言及が出ないことを確かめる
+
+#### 完了基準
+
+- takt の子セッションで、hook が実行中の仮マーカーを伝えないことがテストで固定されている
+- 実走の feedback report に、実在しないマーカーの記述が無い
+
+### 順位 635: hooks-pre-tool-validate が、知らない preset 名を正規表現として扱わない
+
+> **動機**: 順位 633 の作業中に、`.claude/hooks-config.toml` の `blocked_patterns` に新しい preset 名 `volta-multiline-arg-block` を足した。deploy 済みの古い exe はその名前を知らず、正規表現として解釈したため、その文字列を含むコマンド (bookmark 名) を止めた。bookmark 名を変えて回避した。
+>
+> **由来**: `[defect:G1]`。config と exe の版のずれは、単体テストの場で再現できない。
+>
+> **種類**: Tier 1 — preset 解決の挙動変更。工数 S。
+>
+> **参照**: #676、`src/hooks-pre-tool-validate/src/presets/mod.rs` (`resolve_preset_or_custom` L117、`custom_regex_pattern` L145)、[ADR-082](adr/adr-082-exe-freshness-fingerprint.md)、[ADR-043](adr/adr-043-security-gates-fail-closed.md)
+
+#### 背景
+
+`resolve_preset_or_custom` は、`KNOWN_PRESET_NAMES` に無い名前をすべてカスタムの正規表現として扱う。新しい preset を足す PR では、config の変更が exe の deploy より先にリポジトリへ入るので、その PR の作業中は古い exe が preset 名の文字列そのものに当たるコマンドを止める。正規表現として解釈しても、新しい preset の保護は効かない。誤ブロックを生むだけである。#676 の feedback は merge の処理に `deploy:hooks` を入れる案を出したが、誤ブロックはマージ前に起きるので防げない。
+
+#### 設計決定
+
+- preset 名の形 (英小文字と数字をハイフンでつないだもの) をしていて `KNOWN_PRESET_NAMES` に無い名前は、正規表現として扱わず、stderr に警告を出して読み飛ばす
+- 守りは弱くならない。古い exe で読み飛ばしても、正規表現として当てても、新しい preset の保護が効かないのは同じだからである ([ADR-043](adr/adr-043-security-gates-fail-closed.md) の fail-closed は、効く守りを外さないことを求めている)
+- preset 名の形をしたカスタム正規表現 (例: `rm-rf`) は書けなくなる。既存の config に該当が無いことを着手時に確かめ、doc に書く
+
+- [ ] 知らない preset 名の形の名前がパターンを生まず、それを含むコマンドを止めないことを示すテストを足す (先に落ちることを確かめる)
+- [ ] 正規表現の記号を含むカスタムパターンは、従来どおり正規表現として効くことをテストで固定する
+- [ ] `resolve_preset_or_custom` を変える。telemetry の source tag は従来どおり `custom-block` に正規化されることを確かめる
+
+#### 完了基準
+
+- 知らない preset 名を含むコマンドが止まらず、警告が出ることがテストで固定されている
+- 既存のカスタム正規表現の挙動が変わっていない
