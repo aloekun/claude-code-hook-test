@@ -275,7 +275,8 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 - 外した finding も消さず、`weekly-review.md` に理由と一緒に載せる。採否は従来どおりユーザーが決める ([ADR-031](adr/adr-031-weekly-review-pipeline.md))
 - facet ごとの誤検知の割合を `findings.json` に残し、ADR-031 の閾値と比べられるようにする
 - 検証役から集約役への受け渡しは markdown の output-contract にする ([ADR-048](adr/adr-048-facet-findings-handoff-markdown-contract.md))。permission mode で読み取り専用を強制する ([ADR-083](adr/adr-083-takt-readonly-permission-mode.md))
-- 着手時判断: 決定論の scan (file-size / workspace-hygiene / ledger-candidates) の出力を検証の対象に含めるか。cloud routine ([ADR-070](adr/adr-070-weekly-review-cloud-routine.md)) で走らせたときの所要時間が、ADR-031 の wall-clock 10 分以内に収まるか
+- 検証の対象は、`aggregate-weekly` が findings に集約するものすべてとする。5 つの review facet の finding に加え、workspace-hygiene-scan の検出部分 (root 直下の想定外ファイル、scratch pattern への合致) も含める。これらは `.takt/facets/instructions/aggregate-weekly.md` の Input 節で findings に入り、検証から外すと判定が付かず、`confirmed` だけを並べる採用候補からも落ちる。workspace-hygiene の finding は、該当ファイルがまだあるかを確かめる。finding に入らない機械的観測 (file-length-watchlist、ignored 資産のサイズ、ledger-candidates) は検証しない
+- 着手時判断: cloud routine ([ADR-070](adr/adr-070-weekly-review-cloud-routine.md)) で走らせたときの所要時間が、ADR-031 の wall-clock 10 分以内に収まるか
 
 - [ ] 検証役の instruction facet と output-contract を書き、`weekly-review.yaml` に step を足す
 - [ ] `aggregate-weekly` の instruction を、検証の結果を読んで `confirmed` だけを採用候補に並べる形に直す
