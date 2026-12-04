@@ -113,5 +113,6 @@
 | 630 | Tier 2 | **[improvement] PR 検出の「push 先は本家」という前提を、仕様としてコードとテストに書く** | todo30.md | S | なし (2026-11-25、#665 の post-merge feedback) |
 | 634 | Tier 1 | **[defect:G2] feedback の復旧 hook が、takt の子セッションで実行中のマーカーを失敗として伝えない** | todo30.md | S | なし (2026-12-03、#673〜#676 の report 4 本で観測。pnpm push 中の通知の遅れを受け入れるかは着手時判断) |
 | 635 | Tier 1 | **[defect:G1] hooks-pre-tool-validate が、知らない preset 名を正規表現として扱わない** | todo30.md | S | なし (2026-12-03、#676 の作業中に bookmark 名で誤ブロック。#676 Tier 1 #1 の代替) |
+| 636 | Tier 2 | **[improvement] weekly-review の finding を、集約の前にソースと突き合わせて確かめる step を足す** | todo30.md | M | なし (2026-12-04、insights 2026-12-02 の On the Horizon。誤検知の割合を ADR-031 の閾値と比べる) |
 
 **着手順**: 本 table は着手の順番を持たない。何から着手するかは、着手するときにその時点の状況で決める ([ADR-090](adr/adr-090-todo-tier-as-kind.md) 決定 4)。2026-11-12 まであった「戦略」の行 (Tier 1 → 2 → 3 の順に片付ける) は、Tier を優先度として扱っていたため削除した。

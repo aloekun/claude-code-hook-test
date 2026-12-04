@@ -246,3 +246,44 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 - 知らない preset 名を含むコマンドが止まらず、警告が出ることがテストで固定されている
 - 既存のカスタム正規表現の挙動が変わっていない
+
+## insights (2026-12-02) の「On the Horizon」の採否から起票 (2026-12-04)
+
+> 対象は、順位 631〜633 を起票したのと同じ `/insights` レポートの「On the Horizon」3 件である。2026-12-02 の採否の対象外だった。ユーザーが採用したのは次の 1 件。
+>
+> - 順位 636: 「Parallel Whole-Tree Audits With Auto-Triage」。並列実行と `findings.json` への集約は weekly-review に既にあるので、足りない検証役の step だけを起票した。
+>
+> 却下したのは次のとおり。「Adversarial Agents That Harden Security Guards」(攻撃側と防御側のエージェントを交互に回す) は、同じ抜け道の連鎖に順位 631 で facet の変種列挙を入れたばかりで、効果をまだ観測していない。次に連鎖が起きたら検討し直す。「Retrospectives That Turn Into Merged Fixes」(振り返りから修正 PR を自動で作る) は、PR 作成の関門 ([ADR-028](adr/adr-028-pnpm-create-pr-gate.md) / [ADR-052](adr/adr-052-autonomy-execution-boundary-classes.md))、bot 名義の PR を CodeRabbit がレビューしないこと ([ADR-085](adr/adr-085-third-party-review-means.md))、夜間ループの休止と衝突する。post-merge feedback は承認した項目だけを実装する形を保つ。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
+
+### 順位 636: weekly-review の finding を、集約の前にソースと突き合わせて確かめる step を足す
+
+> **動機**: weekly-review の reviewer が出した finding は、ソースに当たって確かめられないまま `aggregate-weekly` で `findings.json` にまとめられる。insights (2026-12-02) は、すでに直っていた High の finding を人が確かめて外した回があったと集計した。採否を決める人が、誤検知と対応済みのものを毎回自分で見分けている。[ADR-031](adr/adr-031-weekly-review-pipeline.md) は false positive を 5% 以下に保つ閾値を置いているが、本採用の後はこの割合を測る仕組みが無い。
+>
+> **由来**: `[improvement]`。
+>
+> **種類**: Tier 2 — takt workflow への step の追加。工数 M。
+>
+> **参照**: `.takt/workflows/weekly-review.yaml` (`reviewers` / `aggregate-weekly`)、`.takt/facets/instructions/aggregate-weekly.md`、[ADR-031](adr/adr-031-weekly-review-pipeline.md)、[ADR-048](adr/adr-048-facet-findings-handoff-markdown-contract.md)、[ADR-070](adr/adr-070-weekly-review-cloud-routine.md)、[ADR-083](adr/adr-083-takt-readonly-permission-mode.md)
+
+#### 背景
+
+2026-12-04 にコードで確かめた。`weekly-review.yaml` は、5 つの review facet と決定論の scan 3 つを `reviewers` で並列に走らせ、`aggregate-weekly` (sonnet、Read / Glob / Grep のみ) が Report Directory の 8 本の report を読んで `weekly-review.md` と `findings.json` にまとめる。`aggregate-weekly` の instruction には、finding をソースと突き合わせる手順が無い。
+
+#### 設計決定
+
+- `reviewers` と `aggregate-weekly` の間に、読み取り専用の検証役の step を 1 つ足す。各 finding の引用箇所を開き直し、`confirmed` / `false_positive` (理由つき。例: ADR で意図した形) / `already_fixed` のどれかに分ける
+- 外した finding も消さず、`weekly-review.md` に理由と一緒に載せる。採否は従来どおりユーザーが決める ([ADR-031](adr/adr-031-weekly-review-pipeline.md))
+- facet ごとの誤検知の割合を `findings.json` に残し、ADR-031 の閾値と比べられるようにする
+- 検証役から集約役への受け渡しは markdown の output-contract にする ([ADR-048](adr/adr-048-facet-findings-handoff-markdown-contract.md))。permission mode で読み取り専用を強制する ([ADR-083](adr/adr-083-takt-readonly-permission-mode.md))
+- 着手時判断: 決定論の scan (file-size / workspace-hygiene / ledger-candidates) の出力を検証の対象に含めるか。cloud routine ([ADR-070](adr/adr-070-weekly-review-cloud-routine.md)) で走らせたときの所要時間が、ADR-031 の wall-clock 10 分以内に収まるか
+
+- [ ] 検証役の instruction facet と output-contract を書き、`weekly-review.yaml` に step を足す
+- [ ] `aggregate-weekly` の instruction を、検証の結果を読んで `confirmed` だけを採用候補に並べる形に直す
+- [ ] `pnpm lint:takt-facets` を通す
+- [ ] weekly-review を 1 回実走し、判定の結果と所要時間を記録する ([ADR-067](adr/adr-067-phase-b-unattended-fix-push.md) § LLM を含む自動化経路は実走でしか検証できない)
+
+#### 完了基準
+
+- weekly-review の report で、各 finding に検証の判定が付き、外したものに理由が書かれている
+- `findings.json` に facet ごとの誤検知の割合が出ている
+- 実走の所要時間が記録され、ADR-031 の wall-clock 閾値との比較が書かれている
