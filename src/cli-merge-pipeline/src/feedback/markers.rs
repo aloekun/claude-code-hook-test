@@ -22,7 +22,7 @@ pub fn write_failed_marker(
     let body = format!(
         "# post-merge-feedback failed (PR #{pr_number})\n\n\
          takt workflow `{TAKT_WORKFLOW}` の同期実行が失敗しました。\n\n\
-         ## 失敗理由\n\n{reason}\n\n\
+         {REASON_HEADING}\n\n{reason}\n\n\
          ## 復旧手順\n\n\
          **推奨: `pnpm merge-pr --feedback-only {pr_number}`**\n\n\
          PR 番号を引数で受けるため、この間に別 PR が `pnpm merge-pr` を実行していても\n\
@@ -38,6 +38,7 @@ pub fn write_failed_marker(
            一致することを必ず確認してください。上の `--feedback-only` にこの危険はありません。\n",
         pr_number = pr_number,
         TAKT_WORKFLOW = TAKT_WORKFLOW,
+        REASON_HEADING = lib_pending_file::FAILED_MARKER_REASON_HEADING,
         reason = reason,
         marker = path.display(),
         TAKT_TASK_PREFIX = TAKT_TASK_PREFIX,
@@ -70,12 +71,18 @@ pub fn failed_marker_path(repo_root: &Path, pr_number: u64) -> PathBuf {
 /// 詳細 reason (例: takt timeout、report 不在) は caller (main.rs) が Err 経路で
 /// `write_failed_marker` を再呼び出しして上書きするため、本関数は最小限の
 /// "pending" 状態のみ書き出す。
+///
+/// 理由は [`lib_pending_file::FAILED_MARKER_PENDING_PREFIX`] で始める。復旧 hook は、
+/// これで始まる marker を takt の実行中は伝えない (実行中の仮マーカーを失敗と誤報しない、順位 634)。
 fn write_pending_marker(repo_root: &Path, pr_number: u64) -> Result<PathBuf, String> {
-    write_failed_marker(
-        repo_root,
-        pr_number,
-        "pending: takt workflow が完了する前に process が終了した可能性あり \
+    write_failed_marker(repo_root, pr_number, &pending_marker_reason())
+}
+
+fn pending_marker_reason() -> String {
+    format!(
+        "{} takt workflow が完了する前に process が終了した可能性あり \
          (pre-emptive marker, ADR-030 §L1)",
+        lib_pending_file::FAILED_MARKER_PENDING_PREFIX
     )
 }
 
@@ -137,7 +144,7 @@ impl Drop for FailedMarkerGuard<'_> {
         if let Err(e) = write_failed_marker(
             self.repo_root,
             self.pr_number,
-            "pending: workflow が unexpected に終了した \
+            "workflow が unexpected に終了した \
              (FailedMarkerGuard Drop, ADR-030 §L1)",
         ) {
             eprintln!(
@@ -249,6 +256,7 @@ mod tests {
         let body = fs::read_to_string(&path).unwrap();
         assert!(body.contains("PR #7"));
         assert!(body.contains("takt timeout (10 minutes)"));
+        assert!(!lib_pending_file::failed_marker_is_pending(&body));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -288,7 +296,10 @@ mod tests {
         assert!(path.exists());
         let body = fs::read_to_string(&path).unwrap();
         assert!(body.contains("PR #9"));
-        assert!(body.contains("pending"));
+        assert!(
+            lib_pending_file::failed_marker_is_pending(&body),
+            "復旧 hook が仮マーカーと見分けられない (順位 634): {body}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -315,6 +326,10 @@ mod tests {
         assert!(path.exists());
         let body = fs::read_to_string(&path).unwrap();
         assert!(body.contains("FailedMarkerGuard Drop"));
+        assert!(
+            !lib_pending_file::failed_marker_is_pending(&body),
+            "Drop は失敗が確定した後に書くので、仮マーカーとして扱わせない"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 

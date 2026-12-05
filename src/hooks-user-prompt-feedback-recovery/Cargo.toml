@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+lib-pending-file = { path = "../lib-pending-file" }
+lib-takt-runs = { path = "../lib-takt-runs" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

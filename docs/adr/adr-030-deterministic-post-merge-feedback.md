@@ -282,6 +282,16 @@ L1 の pre-emptive marker 書込み **直前** に process が死んだ場合 (�
 
 L1 と L2 は **marker については重複動作しない**: L1 が marker を書いていれば L2 reaper は `marker.exists()` で marker 生成を skip する。marker を新規に書くのは L1 が完全に効かなかった致命系のうち、その PR の `<pr>.md` がまだ無い場合のみ。ただし **`meta.json` の `status` 確定は L2 の専任責務**であり、marker を skip する分岐でも必ず実行する (上記 incident 2026-08-17)。
 
+##### L2 recovery は、takt の実行中は仮マーカーを伝えない (2026-12-05 追加)
+
+L1 floor の仮マーカーは feedback の takt を起動する前に書かれ、成功で消える。takt が起動する claude の子セッションでも UserPromptSubmit hook は発火するので、以前は実行中の仮マーカーを失敗として伝え、分析役がそれを report に書いていた (#673〜#676 の 4 本すべて)。
+
+L2 recovery は、理由が pending の marker (`lib_pending_file::FAILED_MARKER_PENDING_PREFIX`) を、takt の run が実行中 (`lib_takt_runs::takt_subsession_active`) なら伝えない (順位 634)。
+
+- 判定は「何かの takt run が実行中か」であり feedback の run に限らないので、`pnpm push` の takt の実行中も仮マーカーは伝えない。異常終了で pending のまま残った marker は、takt の run が終わった後 (orphan の run は鮮度判定で外れた後) の最初の入力で伝わる
+- 理由が書き換わった marker (`Result::Err` 経路の詳細な理由、L1 backstop の Drop guard) は失敗が確定しているので、takt の実行中でも遅らせずに伝える
+- marker の本文の見出しと接頭辞は、書く側と読む側の両方が `lib-pending-file` の定数を参照する ([ADR-081](adr-081-single-fact-dispersion.md))
+
 ##### SLA (post-merge-feedback の完了/失敗保証)
 
 「post-merge-feedback はマージ後、次のいずれかの状態に **必ず** 遷移する」をステートメントとして規定:

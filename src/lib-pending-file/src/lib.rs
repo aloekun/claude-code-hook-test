@@ -232,9 +232,60 @@ pub fn utc_now_epoch_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// `.failed` marker の本文で、失敗理由の節を始める見出し行。
+///
+/// 書く側は `cli-merge-pipeline` の `write_failed_marker`、読む側は
+/// `hooks-user-prompt-feedback-recovery` (順位 634)。形がずれると、読む側が仮マーカーを
+/// 見分けられず失敗として伝えるので、両方ここを参照する ([ADR-081])。
+///
+/// [ADR-081]: ../../../docs/adr/adr-081-single-fact-dispersion.md
+pub const FAILED_MARKER_REASON_HEADING: &str = "## 失敗理由";
+
+/// 仮マーカー (feedback の takt を起動する前に書き、成功で消すもの) の失敗理由の接頭辞。
+/// 失敗が確定すると、理由はこれで始まらない詳細へ書き換わる。
+pub const FAILED_MARKER_PENDING_PREFIX: &str = "pending:";
+
+/// marker の本文が仮マーカー (理由が [`FAILED_MARKER_PENDING_PREFIX`] で始まる) か。
+///
+/// 見出しの後の最初の空でない行だけを見る。見出しが無い・読めない本文は `false`
+/// (= 失敗として伝える側) に倒す。
+pub fn failed_marker_is_pending(body: &str) -> bool {
+    let mut lines = body.lines();
+    if !lines.any(|line| line.trim_end() == FAILED_MARKER_REASON_HEADING) {
+        return false;
+    }
+    lines
+        .find(|line| !line.trim().is_empty())
+        .is_some_and(|line| line.starts_with(FAILED_MARKER_PENDING_PREFIX))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pending_reason_is_detected() {
+        let body = "# t\n\n## 失敗理由\n\npending: takt が完了する前に終了した可能性\n\n## 復旧手順\n";
+        assert!(failed_marker_is_pending(body));
+    }
+
+    #[test]
+    fn a_detailed_reason_is_not_pending() {
+        let body = "# t\n\n## 失敗理由\n\ntakt timeout (1200s)\npending: の語を含む行\n";
+        assert!(!failed_marker_is_pending(body));
+    }
+
+    #[test]
+    fn a_body_without_the_heading_is_not_pending() {
+        assert!(!failed_marker_is_pending("pending: 見出しの無い本文\n"));
+        assert!(!failed_marker_is_pending(""));
+    }
+
+    #[test]
+    fn crlf_bodies_are_read_the_same() {
+        let body = "# t\r\n\r\n## 失敗理由\r\n\r\npending: x\r\n";
+        assert!(failed_marker_is_pending(body));
+    }
 
     // ─── epoch_secs_to_iso8601 ───
 

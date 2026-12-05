@@ -185,38 +185,10 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 > 対象は #674〜#676 の feedback report (候補 6 件) と、同じセッションの作業中に繰り返し起きた問題である。ユーザーが採用したのは次の 2 件。
 >
-> - 順位 634: どの report にも提案として出ていない。4 本の report (#673〜#676) が、実在しない `.failed` マーカーに触れていたことから拾った。
-> - 順位 635: #676 Tier 1 #1 (merge の処理に `deploy:hooks` を入れる) の代わり。誤ブロックはマージより前 (bookmark 作成時) に起きたので、マージ後に配っても防げない。原因の「知らない preset 名を正規表現として扱う」に直接手を入れる。
+> - 順位 634: どの report にも提案として出ていない。4 本の report (#673〜#676) が、実在しない `.failed` マーカーに触れていたことから拾った。2026-12-05 に完了し、復旧 hook が仮マーカーを takt の実行中は伝えない形にした ([ADR-030](adr/adr-030-deterministic-post-merge-feedback.md) § L2 recovery は、takt の実行中は仮マーカーを伝えない)
+> - 順位 635: #676 Tier 1 #1 (merge の処理に `deploy:hooks` を入れる) の代わり。誤ブロックはマージより前 (bookmark 作成時) に起きたので、マージ後に配っても防げない。原因の「知らない preset 名を正規表現として扱う」に直接手を入れる。2026-12-05 に #679 で完了した ([ADR-006](adr/adr-006-config-driven-hooks.md) § 改訂 2026-12-05)
 >
 > 却下したのは次のとおり。#674 の 2 件 (復旧時の PR 番号の照合、`merge-pr` の位置引数のテスト) は、#674 が docs-only の PR なので採否判断ごと行わない。#675 Tier 2 #1 (skill_drift の配線テスト) は、配線がほかの 3 つの通知と同じ形で、偽リポジトリでの実走で確かめたため。#676 Tier 2 #2 (受け入れた誤検知を名前付きのテストで固定する) は、heredoc 本文の形はテスト済みで、[ADR-095](adr/adr-095-multiline-text-via-file-or-stdin.md) § 結果で受け入れを決めており、実害が無いため。#676 の Tier 3 (受け入れた誤検知の一覧を ADR-095 に書く) は § 結果に書いてあり、Tier 3 でしか拾えないものではない。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 634: feedback の復旧 hook が、takt の子セッションで実行中のマーカーを失敗として伝えない
-
-> **動機**: #673〜#676 の 4 本すべてで、post-merge feedback の report が「`<pr>.md.failed` マーカーが残っている」と書き、復旧手順まで載せた。どれもマーカーは実在せず、feedback は成功していた。そのたびに人がマーカーの有無を確かめた。
->
-> **由来**: `[defect:G2]`。hook にはテストの場があったが、takt の子セッションという入力を覆っていなかった。
->
-> **種類**: Tier 1 — hook の発火条件の修正。工数 S。
->
-> **参照**: #676、`src/hooks-user-prompt-feedback-recovery/src/main.rs` (`main` L127)、`src/cli-merge-pipeline/src/feedback/markers.rs` (`write_pending_marker` L73)、`src/lib-takt-runs/src/lib.rs` (`takt_subsession_active` L52)、[ADR-030](adr/adr-030-deterministic-post-merge-feedback.md)
-
-#### 背景
-
-2026-12-03 にコードで確かめた。`pnpm merge-pr` は、異常終了でも復旧できるよう、feedback の takt を起動する前に仮の `.failed` マーカーを書き、成功したときに消す (`markers.rs` の `write_pending_marker` / `cleanup_failed_marker`)。takt が起動する claude の子セッションでも UserPromptSubmit hook が発火する。`hooks-user-prompt-feedback-recovery` は子セッションを区別しないので、実行中の仮マーカーを失敗として additionalContext に出す。分析役のモデルがそれを読んで report に書く。hooks-session-start と hooks-stop-quality は `lib_takt_runs::takt_subsession_active` で子セッションを除いているが、この hook には無い。
-
-#### 設計決定
-
-- 子セッションの判定は `lib_takt_runs` を使い、新しい判定を作らない
-- 着手時判断: `takt_subsession_active` は「running の takt run がある」ことしか見ないので、`pnpm push` の takt が走っている間は、メインのセッションでも本物の失敗マーカーの通知が遅れる。遅れを受け入れるか、仮マーカーの理由 (pending) と並行起動 guard の lock で「実行中」を見分けるかを決める。受け入れる場合は、running の takt run が無くなった後の最初の入力で通知されることを doc に書く (次の入力の時点でまだ takt が走っていれば、その入力でも通知されない)
-
-- [ ] feedback の takt が実行中で、仮マーカー (理由が pending) だけがあるとき、hook がそれを伝えないことを示すテストを足す (先に落ちることを確かめる)。本物の失敗マーカーを takt の実行中に伝えるかどうかは上の着手時判断で決め、このテストでは固定しない
-- [ ] hook に子セッションの判定を入れる
-- [ ] merge-pr を 1 回実走し、report にマーカーへの言及が出ないことを確かめる
-
-#### 完了基準
-
-- takt の子セッションで、hook が実行中の仮マーカーを伝えないことがテストで固定されている
-- 実走の feedback report に、実在しないマーカーの記述が無い
 
 ## insights (2026-12-02) の「On the Horizon」の採否から起票 (2026-12-04)
 
