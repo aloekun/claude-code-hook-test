@@ -15,6 +15,7 @@
 //!   - hook が複数回連続で発火しても問題ない (markers は L1 が成功した瞬間に
 //!     `cleanup_failed_marker` で削除される)
 //!   - PR 番号が parse できない marker は skip (defensive)
+//!   - 仮マーカー (理由が pending) は takt の run の実行中は伝えない (順位 634、`markers_to_report`)
 
 use serde::Serialize;
 use std::io::{self, Read};
@@ -56,6 +57,8 @@ struct FailedMarker {
     /// `.claude/feedback-reports/<pr>.md.failed` の絶対パス。
     /// additionalContext で Claude に直接 Read させるためフルパスを保持する。
     path: PathBuf,
+    /// 仮マーカー (理由が pending) か。本文を読めないものは `false` (失敗として伝える側)。
+    pending: bool,
 }
 
 /// `<pr>.md.failed` ファイル名から PR 番号を抜き出す。
@@ -78,13 +81,52 @@ fn collect_failed_markers(dir: &Path) -> Vec<FailedMarker> {
                 }
                 let name = path.file_name()?.to_string_lossy().into_owned();
                 let pr_number = parse_pr_from_filename(&name)?;
-                Some(FailedMarker { pr_number, path })
+                let pending = std::fs::read_to_string(&path)
+                    .is_ok_and(|body| lib_pending_file::failed_marker_is_pending(&body));
+                Some(FailedMarker {
+                    pr_number,
+                    path,
+                    pending,
+                })
             })
             .collect(),
         Err(_) => Vec::new(),
     };
     markers.sort_by_key(|m| m.pr_number);
     markers
+}
+
+/// 伝える marker を返す。
+///
+/// 仮マーカー (理由が pending のもの) は、takt の run が実行中なら伝えない (順位 634)。
+/// `pnpm merge-pr` は feedback の takt を起動する前に仮マーカーを書き、成功したら消す。
+/// takt の子セッションでもこの hook は発火するので、伝えると分析役が実行中の仮マーカーを
+/// 失敗として report に書く (#673〜#676 の 4 本すべてで起きた)。
+///
+/// 判定は「何かの takt run が実行中か」([`lib_takt_runs::takt_subsession_active`]) なので、
+/// `pnpm push` の takt の実行中も仮マーカーは伝えない。異常終了で仮マーカーのまま残ったものは、
+/// takt の run が終わった後の最初の入力で伝わる (orphan の run は 25 分の鮮度判定で外れる)。
+/// 失敗が確定した marker は理由が書き換わっているので、takt の実行中でも遅らせずに伝える。
+fn markers_to_report(feedback_dir: &Path) -> Vec<FailedMarker> {
+    let markers = collect_failed_markers(feedback_dir);
+    let mut takt_running = None;
+    markers
+        .into_iter()
+        .filter(|marker| {
+            if !marker.pending {
+                return true;
+            }
+            let running = *takt_running.get_or_insert_with(|| {
+                repo_root_of(feedback_dir).is_some_and(lib_takt_runs::takt_subsession_active)
+            });
+            !running
+        })
+        .collect()
+}
+
+/// `<root>/.claude/feedback-reports` から `<root>` を返す。
+fn repo_root_of(feedback_dir: &Path) -> Option<&Path> {
+    feedback_dir.parent()?.parent()
 }
 
 /// additionalContext の本文を組み立てる。
@@ -133,7 +175,7 @@ fn main() {
     // 備えて parse は試みる (失敗しても無視)。
     let _: serde_json::Value = serde_json::from_str(&input).unwrap_or(serde_json::Value::Null);
 
-    let markers = collect_failed_markers(&feedback_dir());
+    let markers = markers_to_report(&feedback_dir());
     if markers.is_empty() {
         return;
     }
@@ -234,12 +276,76 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// 本番の配置 `<root>/.claude/feedback-reports/` を作り、その feedback dir を返す。
+    fn repo_layout(label: &str) -> (PathBuf, PathBuf) {
+        let root = unique_dir(label);
+        let feedback = root.join(".claude").join(FEEDBACK_DIR_NAME);
+        fs::create_dir_all(&feedback).unwrap();
+        (root, feedback)
+    }
+
+    fn write_marker(feedback: &Path, pr: u64, reason: &str) {
+        let body = format!(
+            "# post-merge-feedback failed (PR #{pr})\n\n{}\n\n{reason}\n\n## 復旧手順\n",
+            lib_pending_file::FAILED_MARKER_REASON_HEADING
+        );
+        fs::write(feedback.join(format!("{pr}.md.failed")), body).unwrap();
+    }
+
+    fn pending_reason() -> String {
+        format!("{} takt が完了する前に終了した可能性", lib_pending_file::FAILED_MARKER_PENDING_PREFIX)
+    }
+
+    fn start_takt_run(root: &Path) {
+        let run = root.join(".takt").join("runs").join("run-1");
+        fs::create_dir_all(&run).unwrap();
+        fs::write(run.join("meta.json"), r#"{"status":"running"}"#).unwrap();
+    }
+
+    fn reported_prs(feedback: &Path) -> Vec<u64> {
+        markers_to_report(feedback).iter().map(|m| m.pr_number).collect()
+    }
+
+    /// 順位 634: feedback の takt の実行中 (子セッションを含む) は、仮マーカーを失敗として伝えない。
+    #[test]
+    fn a_pending_marker_is_not_reported_while_takt_runs() {
+        let (root, feedback) = repo_layout("pending-running");
+        write_marker(&feedback, 676, &pending_reason());
+        start_takt_run(&root);
+
+        assert_eq!(reported_prs(&feedback), Vec::<u64>::new());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 異常終了で残った仮マーカーは、takt が走っていなければ伝える。
+    #[test]
+    fn a_pending_marker_is_reported_when_no_takt_runs() {
+        let (root, feedback) = repo_layout("pending-idle");
+        write_marker(&feedback, 676, &pending_reason());
+
+        assert_eq!(reported_prs(&feedback), vec![676]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// 失敗が確定した marker は、takt の実行中でも伝える (通知を遅らせない)。
+    #[test]
+    fn a_confirmed_failure_is_reported_even_while_takt_runs() {
+        let (root, feedback) = repo_layout("confirmed-running");
+        write_marker(&feedback, 675, "takt timeout (1200s)");
+        write_marker(&feedback, 676, &pending_reason());
+        start_takt_run(&root);
+
+        assert_eq!(reported_prs(&feedback), vec![675]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn additional_context_starts_with_tag() {
         let dir = unique_dir("ctx-tag");
         let marker = FailedMarker {
             pr_number: 42,
             path: dir.join("42.md.failed"),
+            pending: false,
         };
         let ctx = build_additional_context(&[marker]);
         assert!(
@@ -257,10 +363,12 @@ mod tests {
             FailedMarker {
                 pr_number: 7,
                 path: dir.join("7.md.failed"),
+                pending: false,
             },
             FailedMarker {
                 pr_number: 42,
                 path: dir.join("42.md.failed"),
+                pending: false,
             },
         ];
         let ctx = build_additional_context(&markers);
@@ -281,6 +389,7 @@ mod tests {
             .map(|pr| FailedMarker {
                 pr_number: pr,
                 path: dir.join(format!("{}.md.failed", pr)),
+                pending: false,
             })
             .collect();
         let ctx = build_additional_context(&markers);
@@ -294,6 +403,7 @@ mod tests {
         let markers = vec![FailedMarker {
             pr_number: 1,
             path: dir.join("1.md.failed"),
+            pending: false,
         }];
         let output = Output {
             hook_specific_output: HookSpecificOutput {

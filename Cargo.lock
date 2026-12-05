@@ -628,6 +628,8 @@ dependencies = [
 name = "hooks-user-prompt-feedback-recovery"
 version = "0.1.0"
 dependencies = [
+ "lib-pending-file",
+ "lib-takt-runs",
  "serde",
  "serde_json",
 ]
