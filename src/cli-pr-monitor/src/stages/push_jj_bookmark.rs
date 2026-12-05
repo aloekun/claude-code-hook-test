@@ -12,8 +12,8 @@
 //!
 //! 2 段構えで bookmark の前進先を決定する:
 //!
-//! 1. revset ベース: `(trunk()..target) & bookmarks()` で trunk から target までに
-//!    出現する bookmark を列挙。通常ブランチ運用はこちらで解決する
+//! 1. 主経路: target と同一コミットを指す bookmark (trunk 系を名前で除く)。cli-push-runner と
+//!    同じ照会 (順位 376 / 607)。通常ブランチ運用はこちらで解決する
 //! 2. fallback: `jj bookmark list` の出力から非 trunk bookmark を抽出
 //!    (obsolete commit 上の bookmark も含まれるため、PR #53 症状をここで救済)。
 //!    安全策として非 trunk bookmark が 1 つだけのときにのみ前進させる
@@ -161,33 +161,32 @@ fn determine_target_revision() -> Result<Option<String>, String> {
     }
 }
 
+/// 前進対象の bookmark を返す: **target と同一コミットを指すものだけ** (順位 607)。
+///
+/// cli-push-runner の同名関数 (順位 376) と同じ照会である。旧実装は
+/// `(trunk()..target) & bookmarks()` で PR 範囲全体の bookmark を集めていたので、スタック
+/// (feat/pr1 ← feat/pr2) ではレビュー済みの feat/pr1 まで feat/pr2 の tip へ動かしていた。
+/// また target の祖先にある作業 bookmark を主経路で拾うので、fallback (順位 535 で trunk 上の
+/// マーカーを外したもの) が前進させられる bookmark が 1 つも無かった。
+///
+/// trunk 系は範囲で外せないので、名前で外す ([`parse_jj_log_output`] = `lib_jj_helpers` の
+/// `parse_bookmark_list_output` が除く)。照会に失敗したら警告して空を返し、fallback に任せる
+/// (push-runner と同じ)。空のときのログは中立な文言にする。呼び出し側が fallback に進むので、
+/// ここで「スキップ」と出すと、fallback が成功したときに矛盾したログになる。
 fn get_bookmarks_in_range(target: &str) -> Result<Vec<String>, String> {
-    let revsets = [
-        format!("(trunk()..{}) & bookmarks()", target),
-        format!("(main..{}) & bookmarks()", target),
-        format!("(master..{}) & bookmarks()", target),
-    ];
-
     const BOOKMARK_TEMPLATE: &str = "local_bookmarks.map(|b| b.name()).join(\",\") ++ \"\\n\"";
 
-    for revset in &revsets {
-        match run_jj_log(revset, BOOKMARK_TEMPLATE) {
-            Ok(output) => {
-                let bookmarks = parse_jj_log_output(&output);
-                if !bookmarks.is_empty() {
-                    return Ok(bookmarks);
-                }
-            }
-            Err(_) => continue,
+    let bookmarks = match run_jj_log(target, BOOKMARK_TEMPLATE) {
+        Ok(output) => parse_jj_log_output(&output),
+        Err(e) => {
+            log_info(&format!("[state] target の bookmark の照会に失敗しました: {}", e));
+            Vec::new()
         }
+    };
+    if bookmarks.is_empty() {
+        log_info("[state] target を指す bookmark が無いため fallback 判定に進みます");
     }
-
-    // revset で検出できない場合、呼び出し側 (advance_jj_bookmarks) が
-    // `jj bookmark list` ベースの fallback に進む。ここで「スキップ」と出すと
-    // fallback が成功したときに「スキップ → 自動更新」の矛盾ログになるため、
-    // revset 段階は中立な文言に留める。
-    log_info("[state] revset では bookmark を検出できないため fallback 判定に進みます");
-    Ok(Vec::new())
+    Ok(bookmarks)
 }
 
 const JJ_TIMEOUT_SECS: u64 = 30;
@@ -583,5 +582,151 @@ feat/xyz: abc1234 desc
             Some(marker_before),
             "trunk 上を指すマーカーを作業コミットへ動かしてはならない"
         );
+    }
+
+    /// 順位 607: 主経路を push-runner (順位 376) と同じ「target を直接照会する」形に揃えたことの
+    /// 実 jj テスト。構成は push-runner の `advance_scope` と同じにしてある (helper は ADR-084 で複製)。
+    mod advance_scope {
+        use super::super::*;
+        use std::path::{Path, PathBuf};
+        use std::process::Command as StdCommand;
+
+        fn jj(dir: &Path, args: &[&str]) {
+            assert!(
+                StdCommand::new("jj")
+                    .args(args)
+                    .current_dir(dir)
+                    .status()
+                    .unwrap_or_else(|e| panic!("jj {:?} 実行失敗: {}", args, e))
+                    .success(),
+                "jj {:?} が失敗",
+                args
+            );
+        }
+
+        fn jj_stdout(dir: &Path, args: &[&str]) -> String {
+            let out = StdCommand::new("jj")
+                .args(args)
+                .current_dir(dir)
+                .output()
+                .unwrap_or_else(|e| panic!("jj {:?} 実行失敗: {}", args, e));
+            assert!(out.status.success(), "jj {:?} が失敗", args);
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        }
+
+        struct CwdRestore {
+            original: PathBuf,
+        }
+
+        impl Drop for CwdRestore {
+            fn drop(&mut self) {
+                let _ = std::env::set_current_dir(&self.original);
+            }
+        }
+
+        fn enter(dir: &Path) -> CwdRestore {
+            let original = std::env::current_dir().expect("cwd");
+            std::env::set_current_dir(dir).expect("cd");
+            CwdRestore { original }
+        }
+
+        fn commit_of(dir: &Path, revset: &str) -> String {
+            jj_stdout(dir, &["log", "-r", revset, "--no-graph", "-T", "commit_id"])
+        }
+
+        fn init_base(repo: &Path) {
+            std::fs::create_dir_all(repo).unwrap();
+            jj(repo, &["git", "init", "--colocate"]);
+            std::fs::write(repo.join("a.txt"), "base\n").unwrap();
+            jj(repo, &["describe", "-m", "chore: base"]);
+            jj(repo, &["bookmark", "create", "master", "-r", "@"]);
+        }
+
+        /// 実運用と同じく `trunk()` を master に解決させる (remote が無いと root になる)。
+        fn init_base_with_trunk(repo: &Path) {
+            init_base(repo);
+            jj(repo, &["config", "set", "--repo", "revset-aliases.\"trunk()\"", "master"]);
+        }
+
+        /// スタック構成では **@ の bookmark だけ**が前進対象になること (順位 376 の不具合が
+        /// pr-monitor に残っていた)。
+        #[test]
+        #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
+        fn stacked_bookmarks_do_not_advance_ancestors() {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("r");
+            init_base(&repo);
+            jj(&repo, &["new", "-m", "feat: pr1"]);
+            std::fs::write(repo.join("b.txt"), "one\n").unwrap();
+            jj(&repo, &["bookmark", "create", "feat/pr1", "-r", "@"]);
+            jj(&repo, &["new", "-m", "feat: pr2"]);
+            std::fs::write(repo.join("c.txt"), "two\n").unwrap();
+            jj(&repo, &["bookmark", "create", "feat/pr2", "-r", "@"]);
+
+            let pr1_before = commit_of(&repo, "feat/pr1");
+            let _guard = enter(&repo);
+
+            assert_eq!(
+                get_bookmarks_in_range("@").expect("照会は成功するはず"),
+                vec!["feat/pr2".to_string()],
+                "スタックの祖先 bookmark (feat/pr1) を前進対象に含めてはならない"
+            );
+            advance_jj_bookmarks().expect("advance は成功するはず");
+            assert_eq!(
+                commit_of(&repo, "feat/pr1"),
+                pr1_before,
+                "レビュー済み feat/pr1 が feat/pr2 の tip へ動いてはならない"
+            );
+        }
+
+        /// target が trunk を指す構成で、trunk bookmark を前進対象に含めない (除外は名前で行う)。
+        #[test]
+        #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
+        fn trunk_bookmark_is_excluded_from_advance_targets() {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("r");
+            init_base(&repo);
+            let _guard = enter(&repo);
+
+            assert!(
+                get_bookmarks_in_range("@").expect("照会は成功するはず").is_empty(),
+                "@ が master を指す構成で master を前進対象にしてはならない"
+            );
+        }
+
+        /// 対比: マーカーと並ぶ作業 bookmark は fallback で前進する。target (fix commit) 自身には
+        /// bookmark が無いので主経路では見つからず、fallback に入る。fallback を通ったことは、
+        /// advance の前に主経路と同じ照会が空であることで確かめる (push-runner の順位 608 と同じ形)。
+        #[test]
+        #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
+        fn a_branch_off_trunk_still_advances_next_to_a_marker() {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("r");
+            init_base_with_trunk(&repo);
+            jj(&repo, &["bookmark", "create", "claude/nightly-12", "-r", "master"]);
+            jj(&repo, &["new", "-m", "feat: nightly 13"]);
+            std::fs::write(repo.join("b.txt"), "one\n").unwrap();
+            jj(&repo, &["bookmark", "create", "claude/nightly-13", "-r", "@"]);
+            jj(&repo, &["new", "-m", "fix: 13 のレビュー指摘"]);
+            std::fs::write(repo.join("b.txt"), "two\n").unwrap();
+
+            let head = commit_of(&repo, "@");
+            let marker_before = commit_of(&repo, "claude/nightly-12");
+            let _guard = enter(&repo);
+            assert_eq!(
+                determine_target_revision().expect("target の決定は成功するはず"),
+                Some(head.clone()),
+                "target は説明のある @ (fix commit) であること"
+            );
+            assert_eq!(
+                get_bookmarks_in_range(&head).expect("照会は成功するはず"),
+                Vec::<String>::new(),
+                "主経路で見つかると fallback を通らず、このテストは対比にならない"
+            );
+            advance_jj_bookmarks().expect("advance は成功するはず");
+
+            assert_eq!(commit_of(&repo, "claude/nightly-13"), head, "trunk より先の bookmark は前進すること");
+            assert_eq!(commit_of(&repo, "claude/nightly-12"), marker_before);
+        }
     }
 }
