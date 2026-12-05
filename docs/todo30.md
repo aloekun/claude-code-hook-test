@@ -218,35 +218,6 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 - takt の子セッションで、hook が実行中の仮マーカーを伝えないことがテストで固定されている
 - 実走の feedback report に、実在しないマーカーの記述が無い
 
-### 順位 635: hooks-pre-tool-validate が、知らない preset 名を正規表現として扱わない
-
-> **動機**: 順位 633 の作業中に、`.claude/hooks-config.toml` の `blocked_patterns` に新しい preset 名 `volta-multiline-arg-block` を足した。deploy 済みの古い exe はその名前を知らず、正規表現として解釈したため、その文字列を含むコマンド (bookmark 名) を止めた。bookmark 名を変えて回避した。
->
-> **由来**: `[defect:G1]`。config と exe の版のずれは、単体テストの場で再現できない。
->
-> **種類**: Tier 1 — preset 解決の挙動変更。工数 S。
->
-> **参照**: #676、`src/hooks-pre-tool-validate/src/presets/mod.rs` (`resolve_preset_or_custom` L117、`custom_regex_pattern` L145)、[ADR-082](adr/adr-082-exe-freshness-fingerprint.md)、[ADR-043](adr/adr-043-security-gates-fail-closed.md)
-
-#### 背景
-
-`resolve_preset_or_custom` は、`KNOWN_PRESET_NAMES` に無い名前をすべてカスタムの正規表現として扱う。新しい preset を足す PR では、config の変更が exe の deploy より先にリポジトリへ入るので、その PR の作業中は古い exe が preset 名の文字列そのものに当たるコマンドを止める。正規表現として解釈しても、新しい preset の保護は効かない。誤ブロックを生むだけである。#676 の feedback は merge の処理に `deploy:hooks` を入れる案を出したが、誤ブロックはマージ前に起きるので防げない。
-
-#### 設計決定
-
-- preset 名の形 (英小文字と数字をハイフンでつないだもの) をしていて `KNOWN_PRESET_NAMES` に無い名前は、正規表現として扱わず、stderr に警告を出して読み飛ばす
-- 守りは弱くならない。古い exe で読み飛ばしても、正規表現として当てても、新しい preset の保護が効かないのは同じだからである ([ADR-043](adr/adr-043-security-gates-fail-closed.md) の fail-closed は、効く守りを外さないことを求めている)
-- preset 名の形をしたカスタム正規表現 (例: `rm-rf`) は書けなくなる。既存の config に該当が無いことを着手時に確かめ、doc に書く
-
-- [ ] 知らない preset 名の形の名前がパターンを生まず、それを含むコマンドを止めないことを示すテストを足す (先に落ちることを確かめる)
-- [ ] 正規表現の記号を含むカスタムパターンは、従来どおり正規表現として効くことをテストで固定する
-- [ ] `resolve_preset_or_custom` を変える。telemetry の source tag は従来どおり `custom-block` に正規化されることを確かめる
-
-#### 完了基準
-
-- 知らない preset 名を含むコマンドが止まらず、警告が出ることがテストで固定されている
-- 既存のカスタム正規表現の挙動が変わっていない
-
 ## insights (2026-12-02) の「On the Horizon」の採否から起票 (2026-12-04)
 
 > 対象は、順位 631〜633 を起票したのと同じ `/insights` レポートの「On the Horizon」3 件である。2026-12-02 の採否の対象外だった。ユーザーが採用したのは次の 1 件。

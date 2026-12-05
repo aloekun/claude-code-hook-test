@@ -113,7 +113,8 @@ pub(crate) fn default_preset_names() -> Vec<String> {
 /// (未知の `name` を生 regex として解釈する分岐) では、生 regex 文字列をそのまま
 /// telemetry id に載せると ADR-055 のプライバシー原則 (コマンド本文・内容は非記録) に
 /// config 由来の入力で抵触するため、合成 id `"custom-block"` に正規化する
-/// (順位 310、275.md Tier 1 #2)。
+/// (順位 310、275.md Tier 1 #2)。preset 名の形 ([`has_preset_name_shape`]) で未知の名前は
+/// 正規表現として当てず、空の patterns を返す (順位 635)。
 pub(crate) fn resolve_preset_or_custom(name: &str) -> (String, Vec<BlockedPattern>) {
     match name {
         "default" => (name.to_string(), preset_default()),
@@ -138,8 +139,34 @@ pub(crate) fn resolve_preset_or_custom(name: &str) -> (String, Vec<BlockedPatter
         "variable-write-target-block" => (name.to_string(), preset_variable_write_target()),
         "wsl-direct-block" => (name.to_string(), preset_wsl_direct()),
         "volta-multiline-arg-block" => (name.to_string(), preset_volta_multiline_arg()),
+        unknown if has_preset_name_shape(unknown) => {
+            eprintln!(
+                "[validate-command] Warning: unknown preset in blocked_patterns: {unknown} (exe が古い可能性があります。pnpm deploy:hooks で更新してください)"
+            );
+            (CUSTOM_BLOCK_SOURCE.to_string(), Vec::new())
+        }
         custom => (CUSTOM_BLOCK_SOURCE.to_string(), custom_regex_pattern(custom)),
     }
+}
+
+/// preset 名の形 (英小文字と数字の語を 1 つ以上のハイフンでつないだもの) か。
+///
+/// この形で [`KNOWN_PRESET_NAMES`] に無い名前は、exe より新しい config が足した preset と
+/// みなし、正規表現として当てずに読み飛ばす (順位 635)。正規表現として当てても、名前の
+/// 文字列を含むコマンド (bookmark 名など) を止めるだけで、新しい preset の保護はどちらに
+/// しても効かないので、読み飛ばしても守りは弱くならない (ADR-043)。
+///
+/// 代わりに、この形のカスタム正規表現 (例: `rm-rf`) は書けない。記号を含めるか
+/// (`rm\s+-rf`)、ハイフンの無い 1 語にする。1 語の preset 名 (`git` 等) は形で区別できない
+/// ので、1 語の preset を新しく足すと古い exe では正規表現として当たる。
+fn has_preset_name_shape(name: &str) -> bool {
+    let mut words = name.split('-');
+    let is_word = |w: &str| {
+        !w.is_empty()
+            && w.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    words.clone().count() >= 2 && words.all(is_word)
 }
 
 pub(crate) fn custom_regex_pattern(custom: &str) -> Vec<BlockedPattern> {
