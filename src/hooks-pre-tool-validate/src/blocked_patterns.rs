@@ -187,6 +187,32 @@ mod tests {
         assert!(!is_blocked_with("docker ps", &[r"docker\s+rm"]));
     }
 
+    /// 順位 635: 古い exe が新しい preset 名を知らないとき、その名前を正規表現として
+    /// 当てない。当てると、名前を含むコマンド (bookmark 名など) を止めるだけで、
+    /// 新しい preset の保護はどちらにしても効かない (#676 で bookmark 作成が止まった)。
+    #[test]
+    fn an_unknown_preset_shaped_name_blocks_nothing() {
+        let name = "future-multiline-arg-block";
+        assert!(crate::presets::resolve_preset_or_custom(name).1.is_empty());
+        assert!(!is_blocked_with(
+            "jj bookmark create fix-future-multiline-arg-block -r @",
+            &[name]
+        ));
+    }
+
+    /// 順位 635 の境界: 正規表現の記号を含む値と、ハイフンを含まない 1 語は、
+    /// 従来どおりカスタム正規表現として効く。
+    #[test]
+    fn custom_regexes_outside_the_preset_shape_still_block() {
+        for (pattern, cmd) in [
+            (r"rm\s+-rf", "rm -rf build"),
+            ("docker-compose.*down", "docker-compose -f x.yml down"),
+            ("sudo", "sudo ls"),
+        ] {
+            assert!(is_blocked_with(cmd, &[pattern]), "{pattern:?} が {cmd:?} を止めなかった");
+        }
+    }
+
     #[test]
     fn tagged_source_matches_firing_preset() {
         let patterns = patterns_with_presets(&["git"]);

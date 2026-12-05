@@ -4,7 +4,8 @@
 //! (`&'static str`) と単体テストで守っている。ただ、`record_preset_block` から
 //! `telemetry/firings-*.jsonl` までを通しで確かめるテストが無かった (#477 の提案)。
 //! allowlist に無い名前が `custom-block` に落ちることも、jsonl の出力では確かめていなかった
-//! (#485 の提案)。
+//! (#485 の提案)。preset 名の形をした未知の名前は、順位 635 から正規表現として当てず
+//! 読み飛ばすので、block も記録もしないことを確かめる。
 //!
 //! `tests/smoke.rs` は「exit code と stderr の有無だけを見る」方針なので、jsonl の中身を
 //! 読む本テストは別ファイルに置く。exe の staging と ETXTBSY を避けるロックは smoke.rs から
@@ -21,13 +22,14 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// 1 hook 呼び出しの上限秒 (smoke.rs と同じ)。
 const HOOK_TIMEOUT_SECS: u64 = 30;
 const EXIT_BLOCK: i32 = 2;
+const EXIT_PASS: i32 = 0;
 const KILL_SWITCH_ENV: &str = "CLAUDE_TELEMETRY_DISABLE";
 
 const NAMED_PRESET: &str = "cargo-fmt-block";
 /// 生 regex として解釈される custom pattern。jsonl にこの文字列が残ってはならない。
 const CUSTOM_REGEX: &str = "e2e-custom-[0-9]+-marker";
 /// preset 名の形をしているが allowlist (`KNOWN_PRESET_NAMES`) に無い名前。
-/// 生 regex として解釈され、`custom-block` に落ちる。
+/// exe より新しい config が足した preset とみなされ、読み飛ばされる (順位 635)。
 const UNLISTED_NAME: &str = "e2e-unlisted-guard";
 
 fn built_exe() -> PathBuf {
@@ -68,6 +70,11 @@ fn stage_hook_with_telemetry() -> (tempfile::TempDir, PathBuf) {
 /// staging 済み hook に Bash の `command` を渡して spawn し、exit code を返す。
 /// `kill_switch` が偽なら、親の環境にある kill-switch を子から外す。
 fn run_bash_hook(exe: &Path, command: &str, kill_switch: bool) -> i32 {
+    run_bash_hook_with_stderr(exe, command, kill_switch).0
+}
+
+/// [`run_bash_hook`] と同じ。exit code と stderr を返す。
+fn run_bash_hook_with_stderr(exe: &Path, command: &str, kill_switch: bool) -> (i32, String) {
     let payload = serde_json::json!({
         "tool_name": "Bash",
         "tool_input": { "command": command },
@@ -99,13 +106,14 @@ fn run_bash_hook(exe: &Path, command: &str, kill_switch: bool) -> i32 {
     let status = wait_with_timeout_safe("hooks-pre-tool-validate", &mut child, HOOK_TIMEOUT_SECS)
         .expect("wait_with_timeout_safe errored");
     stdout_drain.join().expect("stdout drain thread panicked");
-    stderr_drain.join().expect("stderr drain thread panicked");
+    let stderr = stderr_drain.join().expect("stderr drain thread panicked");
     let status = status.unwrap_or_else(|| {
         panic!("hooks-pre-tool-validate hung > {HOOK_TIMEOUT_SECS}s (killed) — investigate")
     });
-    status
+    let code = status
         .code()
-        .expect("hook exited via signal instead of an exit code")
+        .expect("hook exited via signal instead of an exit code");
+    (code, stderr)
 }
 
 /// `<tmp>/telemetry/firings-*.jsonl` をすべて連結して返す。
@@ -163,9 +171,22 @@ fn custom_regex_block_is_recorded_as_custom_block_without_the_pattern() {
     );
 }
 
+/// 順位 635: preset 名の形の未知の名前は正規表現として当てないので、名前を含む
+/// コマンドを止めず、telemetry にも何も残らない。読み飛ばしたことは stderr で知らせる。
 #[test]
-fn unlisted_name_block_is_recorded_as_custom_block_without_the_name() {
-    assert_blocked_as_custom("echo e2e-unlisted-guard", &[UNLISTED_NAME, "e2e-unlisted"]);
+fn an_unlisted_preset_shaped_name_neither_blocks_nor_records() {
+    let (tmp, exe) = stage_hook_with_telemetry();
+    let (code, stderr) = run_bash_hook_with_stderr(&exe, "echo e2e-unlisted-guard", false);
+    assert_eq!(code, EXIT_PASS, "stderr: {stderr}");
+    assert!(
+        stderr.contains(&format!("unknown preset in blocked_patterns: {UNLISTED_NAME}")),
+        "読み飛ばしの警告がありません: {stderr}"
+    );
+
+    assert!(
+        !tmp.path().join("telemetry").exists(),
+        "通したコマンドで telemetry ディレクトリが作られました"
+    );
 }
 
 #[test]

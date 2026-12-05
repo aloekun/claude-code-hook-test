@@ -24,7 +24,7 @@ hooks (Rust 製 exe 4 本) を複数の派生プロジェクト (auto-review-fix
 
 ### プリセット方式 (pre_tool_validate)
 
-ブロックパターンを `"default"`, `"git"`, `"jj-immutable"`, `"jj-main-guard"`, `"electron"` のプリセット名で選択的に有効化。プリセット名以外の文字列はカスタム正規表現として扱う。
+ブロックパターンを `"default"`, `"git"`, `"jj-immutable"`, `"jj-main-guard"`, `"electron"` のプリセット名で選択的に有効化。プリセット名以外の文字列はカスタム正規表現として扱う (preset 名の形をした未知の名前は除く。§ 改訂 (2026-12-05))。
 
 ### Stop hook 統合
 
@@ -107,6 +107,28 @@ workflow が `master-ref/autonomy-config.toml` として参照し、ハッシュ
 移設前に同じクラスのタスクが `permission_denials_count: 2` で 0 変更に終わっていたのと対になる実測である。
 agent の権限経路は実走でしか検証できない ([ADR-067](adr-067-phase-b-unattended-fix-push.md)) ため、
 推論ではなくこの run をもって解消とする。
+
+## 改訂 (2026-12-05): preset 名の形をした未知の名前は正規表現として扱わない
+
+### 経緯
+
+順位 633 (#676) で `blocked_patterns` に新しい preset 名 `volta-multiline-arg-block` を足したとき、
+deploy 済みの古い exe はその名前を知らず、正規表現として当てた。その結果、名前の文字列を含む
+bookmark 名のコマンドが止まった。新しい preset を足す PR では、config の変更が exe の deploy より先に
+リポジトリへ入るので、作業中は毎回この誤ブロックが起こりうる。正規表現として当てても新しい preset の
+保護は効かないので、誤ブロックを生むだけである。
+
+### 決定
+
+- 英小文字と数字の語を 1 つ以上のハイフンでつないだ名前 (preset 名の形) で、exe の知らないものは、
+  正規表現として扱わずに stderr へ警告を出して読み飛ばす (順位 635)。それ以外の文字列は従来どおり
+  カスタム正規表現として扱う
+- 守りは弱くならない。古い exe では、読み飛ばしても正規表現として当てても、新しい preset の保護は
+  効かない ([ADR-043](adr-043-security-gates-fail-closed.md) の fail-closed は、効く守りを外さないことを求めている)
+- 代わりに、preset 名の形のカスタム正規表現 (例: `rm-rf`) は書けない。記号を含めるか (`rm\s+-rf`)、
+  ハイフンの無い 1 語にする。2026-12-05 の時点で、本リポジトリと templates の config に該当は無い
+- 1 語の preset 名 (`git` 等) は形でカスタム正規表現と区別できない。1 語の preset を新しく足すと、
+  古い exe では従来どおり正規表現として当たる
 
 ## 影響
 
