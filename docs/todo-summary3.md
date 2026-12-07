@@ -98,7 +98,6 @@
 | 599 | Tier 2 | **[improvement] jj-op-verify の分類を実際の jj で固定し、後ろのヘルプフラグを照合しない** | todo29.md | M | なし (2026-11-06、#619 の post-merge feedback) |
 | 604 | Tier 2 | **[improvement] ISO8601 と暦日の変換を中立の crate に 1 本化する** | todo29.md | M | なし (2026-11-10、WR-2026-11-10-M01) |
 | 606 | Tier 2 | **[improvement] `docs_files` を `lib-ledger` へ移し、`cli-*` crate 間の依存をなくす** | todo29.md | S | 順位 592 と同じ関数を変更するため順序に注意 (2026-11-10、WR-2026-11-10-A01) |
-| 607 | Tier 2 | **[improvement] pr-monitor の bookmark 前進の主経路を、push-runner (順位 376) と同じ target 直接照会に揃える** | todo29.md | S | なし (2026-11-11、#631 の post-merge feedback 採否中にテストで観測) |
 | 609 | Tier 2 | **[improvement] pr-monitor の analyze で Claude が即時に失敗したら、認証の失効を疑う理由を示して落とす** | todo29.md | S | なし (2026-11-13、#635 / #636 の post-merge feedback。Guard 禁止パスのため human lane) |
 | 612 | Tier 1 | **[improvement] custom lint rule がコメントと raw string の中の違反例で発火しないようにする** | todo29.md | M | なし (2026-11-16、順位 591 の点検で判明。14 rule ともブロックコメント内で発火。実害の観測を待ってから対処を選ぶ) |
 | 616 | Tier 1 | **[improvement] `pnpm threads fixed` / `rejected` の要約を、標準入力からも受け取る** | todo29.md | M | なし (2026-11-23、#661 の post-merge feedback。#660 の候補も同じ事象) |
