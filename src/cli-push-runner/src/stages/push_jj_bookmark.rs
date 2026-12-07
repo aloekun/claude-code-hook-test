@@ -1,26 +1,38 @@
-use lib_jj_helpers::{classify_advance_target, is_trunk_bookmark, AdvanceTarget, ADVANCE_TARGET_REVSET};
+use lib_jj_helpers::{
+    classify_advance_target, plan_bookmark_advance, AdvanceTarget, JjQuery, ADVANCE_TARGET_REVSET,
+};
 use std::process::Command;
 
 use crate::log::{log_info, log_stage};
 
-mod fallback;
-
+/// bookmark を target (@ から最も近い説明のあるコミット) へ前進させる。どの bookmark を動かすかは
+/// [`lib_jj_helpers::plan_bookmark_advance`] が決める (順位 621。cli-pr-monitor と同じ判定を通る。
+/// 主経路・スタック安全策・fallback の設計は lib の doc を参照)。
 pub(super) fn advance_jj_bookmarks() -> Result<(), String> {
     let target = match determine_target_revision()? {
         Some(rev) => rev,
         None => return Ok(()), // root commit 等で有効な target がない
     };
-    let bookmarks = get_bookmarks_in_range(&target)?;
+    let plan = plan_bookmark_advance(&target, &CrateJj)?;
+    for note in &plan.notes {
+        log_info(note);
+    }
+    let label = if plan.via_fallback { " (fallback)" } else { "" };
+    apply_bookmarks(&plan.bookmarks, &target, label);
+    Ok(())
+}
 
-    if bookmarks.is_empty() {
-        // Fallback: takt fix が @ を amend すると旧 commit が obsolete になり、
-        // revset ベースの検索では発見できない。`jj bookmark list` は obsolete
-        // commit 上の bookmark も返すため、こちらで再探索する。
-        return fallback::advance_bookmarks_via_list(&target);
+/// lib の判定に渡す jj の呼び出し。本 crate の timeout 付き wrapper を使う (ADR-044)。
+struct CrateJj;
+
+impl JjQuery for CrateJj {
+    fn log(&self, revset: &str, template: &str) -> Result<String, String> {
+        run_jj_log(revset, template)
     }
 
-    apply_bookmarks(&bookmarks, &target, "");
-    Ok(())
+    fn bookmark_list(&self) -> Result<String, String> {
+        run_jj(&["bookmark", "list"], "jj bookmark list 実行失敗")
+    }
 }
 
 fn apply_bookmarks(bookmarks: &[String], target: &str, label: &str) {
@@ -87,63 +99,6 @@ pub(super) fn working_copy_is_empty() -> Result<bool, String> {
     Ok(output.trim() == "empty")
 }
 
-/// 前進対象の bookmark を返す: **target と同一コミットを指すものだけ** (順位 376)。
-///
-/// 旧実装は `(trunk()..target) & bookmarks()` で **PR 範囲全体の bookmark** を集めて
-/// すべて target へ移していた。スタック push (feat/pr1 ← feat/pr2) では
-/// **レビュー済みの feat/pr1 まで feat/pr2 の tip へ動かしてしまい**、
-/// 別 PR の範囲に未レビュー変更が混入する (2026-08-06 実観測、gate が止めなければ
-/// silent。Severity High)。
-///
-/// 前進の目的は「takt fix や `jj new` で **自分の** bookmark が置き去りになるのを
-/// 直す」ことなので、対象は target が指すコミットの bookmark で必要十分。
-/// 使い捨て jj リポジトリでの実測 (jj 0.42):
-///
-/// | 構成 | 旧 `(trunk()..target)` | 本実装 (target 直接) |
-/// |---|---|---|
-/// | スタック (pr1=@-, pr2=@) | `feat/pr1, feat/pr2, master` | `feat/pr2` のみ |
-/// | 単一ブランチ (solo=@-, @ 空) | `feat/solo, master` | `feat/solo` |
-///
-/// 単一ブランチ運用の挙動は変わらない (target は既に「@ が空なら @-」で解決済みのため、
-/// 置き去りの bookmark はちょうど target 上にある)。
-///
-/// **trunk 系は本関数が名前で除外する** ([`is_trunk_bookmark`])。旧実装は
-/// `trunk()..target` の revset で範囲から外していたが、target を直接照会する形では
-/// 範囲による除外が効かない — target が trunk bookmark を指す構成 (bookmark 未作成で
-/// 作業を始めた `@`、feature 作成直後で master と同一コミット等) では `master` が
-/// 前進対象に入ってしまう (jj 0.42 実測。CodeRabbit #432 指摘)。
-///
-/// 対象 commit は target と同一なので `jj bookmark set` 自体は実質 no-op だが、
-/// 「bookmark 'master' を … に自動更新」というログが出て、trunk を動かしたように
-/// 読める。除外層を revset から名前へ移したことを実装で明示する。
-fn get_bookmarks_in_range(target: &str) -> Result<Vec<String>, String> {
-    let template = "local_bookmarks.map(|b| b.name()).join(\",\") ++ \"\\n\"";
-    match run_jj_log(target, template) {
-        Ok(output) => Ok(dedup(
-            parse_bookmarks_from_template(&output)
-                .into_iter()
-                .filter(|b| !is_trunk_bookmark(b))
-                .collect(),
-        )),
-        Err(e) => {
-            // (push 自体は続行するので Err を返さず警告に留める)
-            log_info(&format!(
-                "bookmark の照会に失敗し、bookmark 自動更新をスキップします: {}",
-                e
-            ));
-            Ok(Vec::new())
-        }
-    }
-}
-
-fn parse_bookmarks_from_template(raw: &str) -> Vec<String> {
-    raw.lines()
-        .flat_map(|line| line.split(','))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
 const JJ_TIMEOUT_SECS: u64 = 30;
 
 fn run_jj(args: &[&str], error_prefix: &str) -> Result<String, String> {
@@ -204,98 +159,8 @@ pub(super) fn head_has_description() -> Result<bool, String> {
     Ok(output.trim() == "described")
 }
 
-fn dedup(items: Vec<String>) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    items
-        .into_iter()
-        .filter(|s| seen.insert(s.clone()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
-
-    // --- dedup ---
-
-    #[test]
-    fn dedup_preserves_order_and_removes_duplicates() {
-        let input = vec![
-            "a".to_string(),
-            "b".to_string(),
-            "a".to_string(),
-            "c".to_string(),
-            "b".to_string(),
-        ];
-        assert_eq!(dedup(input), vec!["a", "b", "c"]);
-    }
-
-    #[test]
-    fn dedup_empty_returns_empty() {
-        assert_eq!(dedup(Vec::new()), Vec::<String>::new());
-    }
-
-    #[test]
-    fn dedup_single_unchanged() {
-        assert_eq!(dedup(vec!["x".to_string()]), vec!["x"]);
-    }
-
-    // --- parse_bookmarks_from_template ---
-
-    #[test]
-    fn parse_bookmarks_empty_string_returns_empty() {
-        assert_eq!(parse_bookmarks_from_template(""), Vec::<String>::new());
-    }
-
-    #[test]
-    fn parse_bookmarks_single_name() {
-        assert_eq!(
-            parse_bookmarks_from_template("main\n"),
-            vec!["main".to_string()]
-        );
-    }
-
-    #[test]
-    fn parse_bookmarks_comma_separated_single_line() {
-        assert_eq!(
-            parse_bookmarks_from_template("feat/foo,feat/bar,fix/baz\n"),
-            vec!["feat/foo", "feat/bar", "fix/baz"]
-        );
-    }
-
-    #[test]
-    fn parse_bookmarks_multi_line_output() {
-        let raw = "feat/a,feat/b\nfeat/c\n";
-        assert_eq!(
-            parse_bookmarks_from_template(raw),
-            vec!["feat/a", "feat/b", "feat/c"]
-        );
-    }
-
-    #[test]
-    fn parse_bookmarks_strips_leading_trailing_whitespace() {
-        assert_eq!(
-            parse_bookmarks_from_template("  main , dev  \n"),
-            vec!["main", "dev"]
-        );
-    }
-
-    #[test]
-    fn parse_bookmarks_filters_whitespace_only_entries() {
-        assert_eq!(
-            parse_bookmarks_from_template(",  ,feat/x,\n"),
-            vec!["feat/x".to_string()]
-        );
-    }
-
-    #[test]
-    fn parse_bookmarks_with_duplicates_returned_as_is() {
-        assert_eq!(
-            parse_bookmarks_from_template("a,a,b\n"),
-            vec!["a", "a", "b"]
-        );
-    }
-
     /// 順位 376 の実 jj 回帰テスト (両方向、2026-08-06 実観測の incident 再現)。
     ///
     /// スタック push (feat/pr1 ← feat/pr2) で、**レビュー済みの feat/pr1 を
@@ -350,6 +215,11 @@ mod tests {
             jj_stdout(dir, &["log", "-r", revset, "--no-graph", "-T", "commit_id"])
         }
 
+        /// lib の判定が前進させる bookmark (本 crate の jj 呼び出しで)。
+        fn planned(target: &str) -> Vec<String> {
+            plan_bookmark_advance(target, &CrateJj).expect("判定は成功するはず").bookmarks
+        }
+
         fn init_base(repo: &Path) {
             std::fs::create_dir_all(repo).unwrap();
             jj(repo, &["git", "init", "--colocate"]);
@@ -375,9 +245,8 @@ mod tests {
             let pr1_before = commit_of(&repo, "feat/pr1");
             let _guard = enter(&repo);
 
-            let bookmarks = get_bookmarks_in_range("@").expect("照会は成功するはず");
             assert_eq!(
-                bookmarks,
+                planned("@"),
                 vec!["feat/pr2".to_string()],
                 "スタックの祖先 bookmark (feat/pr1) を前進対象に含めてはならない"
             );
@@ -406,7 +275,7 @@ mod tests {
             let _guard = enter(&repo);
 
             assert!(
-                get_bookmarks_in_range("@").expect("照会は成功するはず").is_empty(),
+                planned("@").is_empty(),
                 "@ が master を指す構成で master を前進対象にしてはならない"
             );
         }
@@ -426,7 +295,7 @@ mod tests {
 
             let _guard = enter(&repo);
             assert_eq!(
-                get_bookmarks_in_range("@").expect("照会は成功するはず"),
+                planned("@"),
                 vec!["feat/x".to_string()],
                 "trunk と同一コミットでも feature bookmark だけを前進させること"
             );
@@ -486,10 +355,11 @@ mod tests {
             assert_eq!(commit_of(&repo, "feat/c"), c_before, "別の PR の feat/c を動かしてはならない");
         }
 
-        /// 対比: スタックに積んだときは、祖先に 2 つあるので fallback でも動かさない。
+        /// スタックの上の PR に修正コミットを積んだときは、最も近い feat/pr2 だけが前進し、
+        /// レビュー済みの feat/pr1 は動かさない (順位 621 で主経路を `heads` 照会にした)。
         #[test]
         #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
-        fn stacked_branches_are_not_advanced_by_the_fallback() {
+        fn a_fix_on_top_of_a_stack_advances_only_the_upper_bookmark() {
             let tmp = tempfile::tempdir().unwrap();
             let repo = tmp.path().join("r");
             init_base(&repo);
@@ -502,12 +372,13 @@ mod tests {
             jj(&repo, &["new", "-m", "fix: pr2 のレビュー指摘"]);
             std::fs::write(repo.join("c.txt"), "three\n").unwrap();
 
-            let (pr1_before, pr2_before) = (commit_of(&repo, "feat/pr1"), commit_of(&repo, "feat/pr2"));
+            let head = commit_of(&repo, "@");
+            let pr1_before = commit_of(&repo, "feat/pr1");
             let _guard = enter(&repo);
             advance_jj_bookmarks().expect("advance は成功するはず");
 
             assert_eq!(commit_of(&repo, "feat/pr1"), pr1_before);
-            assert_eq!(commit_of(&repo, "feat/pr2"), pr2_before);
+            assert_eq!(commit_of(&repo, "feat/pr2"), head);
         }
 
         /// #620 の CodeRabbit 指摘の再現: スタックの上の PR (feat/pr2) の bookmark が古い
@@ -567,12 +438,8 @@ mod tests {
 
         /// 対比: 除外は名前ではなく位置で決まる。マーカーと同じ名前空間の bookmark でも、
         /// trunk より先 (rebase 後の夜間 PR) を指していれば従来どおり前進する。マーカーが
-        /// 並んでいても、それを数えずに前進先を 1 つに決める。
-        ///
-        /// target (fix commit) 自身には bookmark が無いので、主経路 (target を直接照会) では
-        /// 見つからず fallback に入る。`claude/nightly-13` は target の祖先なので前方向の移動になる。
-        /// fallback を通ったことは、advance の前に主経路と同じ照会が空であることで確かめる
-        /// (順位 608。ログを捕まえずに、`advance_jj_bookmarks` が fallback に入る条件そのものを見る)。
+        /// 並んでいても、それを数えずに前進先を 1 つに決める。fallback でマーカーを数えないことは
+        /// lib の `bookmark_advance` のテストが偽の jj で確かめる (この構成は主経路で決まる)。
         #[test]
         #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
         fn a_branch_off_trunk_still_advances_next_to_a_marker() {
@@ -593,11 +460,6 @@ mod tests {
                 determine_target_revision().expect("target の決定は成功するはず"),
                 Some(head.clone()),
                 "target は説明のある @ (fix commit) であること"
-            );
-            assert_eq!(
-                get_bookmarks_in_range(&head).expect("照会は成功するはず"),
-                Vec::<String>::new(),
-                "主経路で見つかると fallback を通らず、このテストは対比にならない"
             );
             advance_jj_bookmarks().expect("advance は成功するはず");
 
