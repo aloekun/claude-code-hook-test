@@ -39,6 +39,7 @@
 //! - [`resolve_main_workspace_root`]: secondary jj workspace から canonical な (メイン)
 //!   workspace root を解決 (gitignore 済み untracked 状態ファイルの workspace 分裂対策、ADR-045)
 
+pub mod bookmark_advance;
 pub mod bookmarks;
 pub mod pipeline_lock;
 pub mod workspace;
@@ -46,11 +47,12 @@ pub mod workspace;
 pub use bookmarks::{
     classify_advance_target, get_jj_bookmarks, get_jj_bookmarks_with_remote_fallback,
     is_trunk_bookmark, parse_bookmark_list_output, partition_off_trunk, query_bookmarks_at,
-    query_bookmarks_on_trunk, query_remote_bookmarks_at, select_from_revsets,
+    query_remote_bookmarks_at, select_from_revsets,
     select_with_remote_fallback, AdvanceTarget, BookmarkSearch, StderrMode, ADVANCE_TARGET_REVSET,
     BOOKMARK_SEARCH_REVSETS, ON_TRUNK_BOOKMARKS_REVSET, REMOTE_BOOKMARK_SEARCH_REVSETS,
     TRUNK_BOOKMARKS,
 };
+pub use bookmark_advance::{plan_bookmark_advance, AdvancePlan, JjQuery};
 pub use workspace::{
     inject_git_dir_for_gh, inject_git_dir_for_gh_with, is_inside_workspace, list_workspace_roots,
     resolve_git_dir,

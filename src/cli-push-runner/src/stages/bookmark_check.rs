@@ -237,7 +237,7 @@ enum ParentState {
 }
 
 /// bookmark_check の判定結果。jj 実行から切り離して単体テスト可能にする
-/// (`dispatch_bookmark_advance` と同じ closure 注入の流儀)。
+/// (`lib_jj_helpers::plan_bookmark_advance` が jj の呼び出しを注入で受けるのと同じ流儀)。
 #[derive(Debug, PartialEq)]
 enum BookmarkCheckOutcome {
     /// `@` が非空で非 trunk bookmark があり push 可能。空のリストは型で運べない (順位 484)。

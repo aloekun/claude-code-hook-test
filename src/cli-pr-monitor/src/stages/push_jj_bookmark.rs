@@ -8,25 +8,16 @@
 //! 旧 commit が obsolete 化する。この状態で `jj git push --bookmark <name>` を
 //! 実行しても bookmark は旧 commit のまま動かず、remote に修正差分が届かない。
 //!
-//! # 設計
+//! # 判定は lib に 1 つ (順位 621)
 //!
-//! 2 段構えで bookmark の前進先を決定する:
-//!
-//! 1. 主経路: target から祖先方向で最も近い、bookmark のあるコミットの bookmark (trunk 系を名前で
-//!    除く、順位 607)。fix commit を PR の bookmark の子に積む運用はこちらで解決する
-//! 2. fallback: `jj bookmark list` の出力から非 trunk bookmark を抽出
-//!    (obsolete commit 上の bookmark も含まれるため、PR #53 症状をここで救済)。
-//!    安全策として非 trunk bookmark が 1 つだけのときにのみ前進させる
-//!
-//! # 共通化 (ADR-024)
-//!
-//! cli-push-runner 側と同一ロジック。まず port で機能等価を確認し、
-//! 後続で `lib-jj-helpers` への集約を検討する (todo.md task 5 の設計メモ参照)。
+//! どの bookmark を動かすかは [`lib_jj_helpers::plan_bookmark_advance`] が決める。cli-push-runner と
+//! 同じ判定を通る (以前は複製で、スタック安全策が push-runner 側にしか無かった)。主経路・スタック
+//! 安全策・fallback の設計は lib の doc を参照。本 module は jj の呼び出し (timeout 付き) とログを持つ。
 use std::process::Command;
 
 use lib_jj_helpers::{
-    classify_advance_target, is_trunk_bookmark, parse_bookmark_list_output as parse_jj_log_output,
-    partition_off_trunk, query_bookmarks_on_trunk, AdvanceTarget, ADVANCE_TARGET_REVSET,
+    classify_advance_target, is_trunk_bookmark, plan_bookmark_advance, AdvanceTarget, JjQuery,
+    ADVANCE_TARGET_REVSET,
 };
 
 use crate::log::log_info;
@@ -36,17 +27,26 @@ pub(crate) fn advance_jj_bookmarks() -> Result<(), String> {
         Some(rev) => rev,
         None => return Ok(()), // root commit 等で有効な target がない
     };
-    let bookmarks = get_bookmarks_in_range(&target)?;
+    let plan = plan_bookmark_advance(&target, &CrateJj)?;
+    for note in &plan.notes {
+        log_info(&format!("[state] {note}"));
+    }
+    let label = if plan.via_fallback { " (fallback)" } else { "" };
+    apply_bookmarks(&plan.bookmarks, &target, label);
+    Ok(())
+}
 
-    if bookmarks.is_empty() {
-        // Fallback: takt fix が @ を amend すると旧 commit が obsolete になり、
-        // revset ベースの検索では発見できない。`jj bookmark list` は obsolete
-        // commit 上の bookmark も返すため、こちらで再探索する。
-        return advance_bookmarks_via_list(&target);
+/// lib の判定に渡す jj の呼び出し。本 crate の timeout 付き wrapper を使う (ADR-044)。
+struct CrateJj;
+
+impl JjQuery for CrateJj {
+    fn log(&self, revset: &str, template: &str) -> Result<String, String> {
+        run_jj_log(revset, template)
     }
 
-    apply_bookmarks(&bookmarks, &target, "");
-    Ok(())
+    fn bookmark_list(&self) -> Result<String, String> {
+        run_jj(&["bookmark", "list"], "jj bookmark list 実行失敗")
+    }
 }
 
 fn apply_bookmarks(bookmarks: &[String], target: &str, label: &str) {
@@ -62,68 +62,6 @@ fn apply_bookmarks(bookmarks: &[String], target: &str, label: &str) {
                     bookmark, label, e
                 ));
             }
-        }
-    }
-}
-
-/// `jj bookmark list` の出力から非 trunk ローカル bookmark を取得し、target に前進させる。
-/// revset ベースの `get_bookmarks_in_range` が空を返した場合のフォールバック。
-///
-/// 安全策: 非 trunk bookmark が 1 つだけの場合のみ前進させる。
-/// 複数ある場合は無関係な bookmark を誤って移動するリスクがあるためスキップする。
-///
-/// **trunk の祖先を指す bookmark は、最初から候補に入れない** ([`off_trunk`]、順位 535)。
-fn advance_bookmarks_via_list(target: &str) -> Result<(), String> {
-    let bookmarks = off_trunk(get_local_bookmarks_from_list()?)?;
-    dispatch_bookmark_advance(&bookmarks, target, |b, t| {
-        apply_bookmarks(b, t, " (fallback)")
-    });
-    Ok(())
-}
-
-/// trunk の祖先を指す bookmark を前進候補から外す (順位 535、判定は
-/// [`lib_jj_helpers::partition_off_trunk`])。夜間ループのハンドオフマーカーは base commit を
-/// 指すので、外さないと「非 trunk bookmark が 1 つだけ」の経路で動く (#506 で観測)。
-/// 照会に失敗したら `Err` を返し、前進させない (外すべきものを数えられないため)。
-/// cli-push-runner の同名関数と同じ規則で、片方だけ直すと同じ不具合が別の顔で残る。
-fn off_trunk(listed: Vec<String>) -> Result<Vec<String>, String> {
-    if listed.is_empty() {
-        return Ok(listed);
-    }
-    let (kept, dropped) = partition_off_trunk(listed, &query_bookmarks_on_trunk()?);
-    if !dropped.is_empty() {
-        log_info(&format!(
-            "[state] trunk 上を指す bookmark は前進させません: {}",
-            dropped.join(", ")
-        ));
-    }
-    Ok(kept)
-}
-
-fn dispatch_bookmark_advance(
-    bookmarks: &[String],
-    target: &str,
-    apply: impl FnOnce(&[String], &str),
-) {
-    match bookmarks.len() {
-        0 => {
-            log_info("[state] ローカル bookmark が見つかりません (新規ブランチ等)");
-        }
-        1 => {
-            log_info(&format!(
-                "[action] fallback: bookmark '{}' を {} に前進させます",
-                bookmarks[0], target
-            ));
-            apply(bookmarks, target);
-        }
-        _ => {
-            // 複数の非 trunk bookmark がある場合、無関係な bookmark を
-            // 誤って移動するリスクがあるためスキップする
-            log_info(&format!(
-                "[state] 複数の bookmark ({}) が存在するため fallback 更新をスキップします: {}",
-                bookmarks.len(),
-                bookmarks.join(", ")
-            ));
         }
     }
 }
@@ -159,40 +97,6 @@ fn determine_target_revision() -> Result<Option<String>, String> {
             Ok(None)
         }
     }
-}
-
-/// 前進対象の bookmark を返す: **target から祖先方向で最も近い、bookmark のあるコミットの
-/// bookmark だけ** (順位 607)。照会は `heads((trunk()..target) & bookmarks())`。
-///
-/// 旧実装は `(trunk()..target) & bookmarks()` で PR 範囲全体の bookmark を集めていたので、
-/// スタック (feat/pr1 ← feat/pr2) ではレビュー済みの feat/pr1 まで feat/pr2 の tip へ動かしていた。
-/// `heads` で最も近いものに絞るので、祖先の feat/pr1 は対象に入らない。
-///
-/// cli-push-runner (順位 376) は target を直接照会するだけである。pr-monitor は fix commit を
-/// PR の bookmark の子に `jj new` で積む (`fix_commit::abandon`) ので、直接照会では bookmark が
-/// 見つからない。fallback は非 trunk bookmark が 1 つのときしか動かないため、並行 workspace の
-/// ブランチが 1 つでもあると PR の bookmark が fix commit へ届かなかった (PR #681 の CodeRabbit
-/// 指摘)。target の祖先でない無関係な bookmark は、この照会に入らない。
-///
-/// trunk 系は名前で外す ([`parse_jj_log_output`] = `lib_jj_helpers` の
-/// `parse_bookmark_list_output` が除く)。照会に失敗したら警告して空を返し、fallback に任せる
-/// (push-runner と同じ)。空のときのログは中立な文言にする。呼び出し側が fallback に進むので、
-/// ここで「スキップ」と出すと、fallback が成功したときに矛盾したログになる。
-fn get_bookmarks_in_range(target: &str) -> Result<Vec<String>, String> {
-    const BOOKMARK_TEMPLATE: &str = "local_bookmarks.map(|b| b.name()).join(\",\") ++ \"\\n\"";
-
-    let revset = format!("heads((trunk()..{}) & bookmarks())", target);
-    let bookmarks = match run_jj_log(&revset, BOOKMARK_TEMPLATE) {
-        Ok(output) => parse_jj_log_output(&output),
-        Err(e) => {
-            log_info(&format!("[state] target の bookmark の照会に失敗しました: {}", e));
-            Vec::new()
-        }
-    };
-    if bookmarks.is_empty() {
-        log_info("[state] target とその祖先に前進対象の bookmark が無いため fallback 判定に進みます");
-    }
-    Ok(bookmarks)
 }
 
 const JJ_TIMEOUT_SECS: u64 = 30;
@@ -363,38 +267,6 @@ feat/xyz: abc1234 desc
   @upstream: abc1234 desc
 ";
         assert_eq!(parse_bookmark_list_output(output), vec!["feat/xyz"]);
-    }
-
-    // --- dispatch_bookmark_advance ---
-
-    #[test]
-    fn dispatch_zero_bookmarks_does_not_call_apply() {
-        let called = std::cell::Cell::new(false);
-        dispatch_bookmark_advance(&[], "abc123", |_, _| called.set(true));
-        assert!(!called.get());
-    }
-
-    #[test]
-    fn dispatch_one_bookmark_calls_apply_with_correct_args() {
-        let captured = std::cell::RefCell::new(None::<(Vec<String>, String)>);
-        dispatch_bookmark_advance(&["feat/xyz".to_string()], "abc123", |b, t| {
-            *captured.borrow_mut() = Some((b.to_vec(), t.to_string()))
-        });
-        assert_eq!(
-            *captured.borrow(),
-            Some((vec!["feat/xyz".to_string()], "abc123".to_string()))
-        );
-    }
-
-    #[test]
-    fn dispatch_multiple_bookmarks_does_not_call_apply() {
-        let called = std::cell::Cell::new(false);
-        dispatch_bookmark_advance(
-            &["feat/a".to_string(), "feat/b".to_string()],
-            "abc123",
-            |_, _| called.set(true),
-        );
-        assert!(!called.get());
     }
 
     // ─── 統合テスト (外部依存: jj CLI) ───
@@ -648,6 +520,11 @@ feat/xyz: abc1234 desc
             jj(repo, &["bookmark", "create", "master", "-r", "@"]);
         }
 
+        /// lib の判定が前進させる bookmark (本 crate の jj 呼び出しで)。
+        fn planned(target: &str) -> Vec<String> {
+            plan_bookmark_advance(target, &CrateJj).expect("判定は成功するはず").bookmarks
+        }
+
         /// 実運用と同じく `trunk()` を master に解決させる (remote が無いと root になる)。
         fn init_base_with_trunk(repo: &Path) {
             init_base(repo);
@@ -673,7 +550,7 @@ feat/xyz: abc1234 desc
             let _guard = enter(&repo);
 
             assert_eq!(
-                get_bookmarks_in_range("@").expect("照会は成功するはず"),
+                planned("@"),
                 vec!["feat/pr2".to_string()],
                 "スタックの祖先 bookmark (feat/pr1) を前進対象に含めてはならない"
             );
@@ -728,14 +605,14 @@ feat/xyz: abc1234 desc
             let _guard = enter(&repo);
 
             assert!(
-                get_bookmarks_in_range("@").expect("照会は成功するはず").is_empty(),
+                planned("@").is_empty(),
                 "@ が master を指す構成で master を前進対象にしてはならない"
             );
         }
 
-        /// 対比: マーカーと並ぶ作業 bookmark は fallback で前進する。主経路は target の祖先の
-        /// bookmark を拾うので、この構成では fallback に入らない。fallback の規則 (順位 535) を
-        /// 確かめるため、fallback を直接呼ぶ (主経路が空になる obsolete commit の構成は作りにくい)。
+        /// 対比: マーカーと並ぶ作業 bookmark は前進し、trunk 上のマーカーは動かない。この構成は
+        /// 主経路で決まる。fallback でマーカーを数えないことは lib の `bookmark_advance` のテストが
+        /// 偽の jj で確かめる。
         #[test]
         #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
         fn a_branch_off_trunk_still_advances_next_to_a_marker() {
@@ -757,10 +634,37 @@ feat/xyz: abc1234 desc
                 Some(head.clone()),
                 "target は説明のある @ (fix commit) であること"
             );
-            advance_bookmarks_via_list(&head).expect("fallback は成功するはず");
+            advance_jj_bookmarks().expect("advance は成功するはず");
 
             assert_eq!(commit_of(&repo, "claude/nightly-13"), head, "trunk より先の bookmark は前進すること");
             assert_eq!(commit_of(&repo, "claude/nightly-12"), marker_before);
+        }
+
+        /// 順位 621 (#620 と同じ形): スタックの上の PR (feat/pr2) の bookmark が古いコミットに
+        /// 置き去りになり、作業コミットが feat/pr1 の上に作り直された構成。祖先で最も近いのは
+        /// feat/pr1 だが、その子孫に feat/pr2 があるので動かさない。push-runner の
+        /// `a_stranded_upper_bookmark_keeps_the_lower_one_in_place` と同じ構成。
+        #[test]
+        #[ignore = "integration: requires jj in PATH; run via `cargo test -- --ignored --test-threads=1`"]
+        fn a_stranded_upper_bookmark_keeps_the_lower_one_in_place() {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("r");
+            init_base_with_trunk(&repo);
+            jj(&repo, &["new", "-m", "feat: pr1"]);
+            std::fs::write(repo.join("b.txt"), "one\n").unwrap();
+            jj(&repo, &["bookmark", "create", "feat/pr1", "-r", "@"]);
+            jj(&repo, &["new", "-m", "feat: pr2"]);
+            std::fs::write(repo.join("c.txt"), "two\n").unwrap();
+            jj(&repo, &["bookmark", "create", "feat/pr2", "-r", "@"]);
+            jj(&repo, &["new", "feat/pr1", "-m", "feat: pr2 (作り直し)"]);
+            std::fs::write(repo.join("c.txt"), "three\n").unwrap();
+
+            let (pr1_before, pr2_before) = (commit_of(&repo, "feat/pr1"), commit_of(&repo, "feat/pr2"));
+            let _guard = enter(&repo);
+            advance_jj_bookmarks().expect("advance は成功するはず");
+
+            assert_eq!(commit_of(&repo, "feat/pr1"), pr1_before, "レビュー済み feat/pr1 を上の PR の tip へ動かしてはならない");
+            assert_eq!(commit_of(&repo, "feat/pr2"), pr2_before);
         }
     }
 }

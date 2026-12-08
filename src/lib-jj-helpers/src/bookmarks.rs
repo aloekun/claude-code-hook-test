@@ -311,35 +311,6 @@ where
 /// trunk の祖先 (`::trunk()`) を指すローカル bookmark を探す revset (順位 535)。
 pub const ON_TRUNK_BOOKMARKS_REVSET: &str = "::trunk() & bookmarks()";
 
-/// 1 bookmark 1 行の template。ref 名は改行を含めないので、カンマを含む名前も割らずに読める。
-const BOOKMARK_PER_LINE_TEMPLATE: &str = "local_bookmarks.map(|b| b.name() ++ \"\\n\").join(\"\")";
-
-/// trunk の祖先を指すローカル bookmark を `jj log` で取得する (I/O)。
-///
-/// 照会に失敗したら `Err` を返す。bookmark の前進から外すべきものを数えられないので、
-/// 呼び出し側は前進させない側へ倒す (fail-closed)。trunk 系の名前もそのまま含む。
-pub fn query_bookmarks_on_trunk() -> Result<Vec<String>, String> {
-    let output = Command::new("jj")
-        .args(["log", "-r", ON_TRUNK_BOOKMARKS_REVSET, "--no-graph", "-T", BOOKMARK_PER_LINE_TEMPLATE])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("jj コマンド実行失敗: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "trunk 上の bookmark の照会に失敗 (revset={ON_TRUNK_BOOKMARKS_REVSET}): {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let mut names: Vec<String> = Vec::new();
-    for name in String::from_utf8_lossy(&output.stdout).lines().map(str::trim) {
-        if !name.is_empty() && !names.iter().any(|n| n == name) {
-            names.push(name.to_string());
-        }
-    }
-    Ok(names)
-}
-
 /// bookmark の前進候補を、trunk の祖先を指さないもの (前進させてよい) と、指すもの (外す) に
 /// 分ける (順位 535)。順序は `bookmarks` のまま保つ。
 ///
