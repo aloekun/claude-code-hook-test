@@ -205,3 +205,98 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 - weekly-review の report で、各 finding に検証の判定が付き、外したものに理由が書かれている
 - `findings.json` に facet ごとの誤検知の割合が出ている
 - 実走の所要時間が記録され、ADR-031 の wall-clock 閾値との比較が書かれている
+
+## post-merge feedback (#679〜#682) の採否から起票 (2026-12-08)
+
+> 対象は #679〜#682 の feedback report (#680 は提案 0 件) である。Tier 1 と Tier 2 から選び、Tier 3 は Tier 3 でしか拾えないものだけを選んだ。ユーザーが採用したのは次の 3 件。
+>
+> - 順位 637: #681 Tier 2 #1 と #682 Tier 2 #1 (同じ提案)。#681 の 1 回目の push が、無関係なこのテストの flaky で止まった。
+> - 順位 638: #679 Tier 2 #1。config と exe のずれが #676 と #679 で続けて起きた。
+> - 順位 639: #679 Tier 3 #1。派生プロジェクトの config の fail-open は、順位 638 のテストが見る範囲 (本リポジトリと templates) の外にあり、ADR にしか書けない。
+>
+> 却下したのは次のとおり。#679 Tier 1 #1 (未知の preset の警告を systemMessage でも出す) は、Bash の実行ごとに警告が出るうえ、stderr が画面に出るかを確かめていない。#679 Tier 1 #2 (push 出力の `Bypassed rule violations` 行を要約に載せる) は原因の切り分けが先で、再発防止策の形になっていない。#679 Tier 3 #2 (memory の `threads show` の引数) は memory を直し済み。#679 Tier 3 #3 / #4 は既存の ADR と重なるか、実害が無い。#681 Tier 1 #1 (`unnecessary_wraps`) は、対象の `get_bookmarks_in_range` が #682 で消えた。#681 Tier 2 #2 (マージ祖先の fixture) は #682 で足した (`two_bookmarks_merged_without_a_bookmark_stay`)。#681 Tier 2 #3 (テスト名の変更) は doc comment で誤読を防げている。#681 Tier 3 #1 (照会の差の記録) は、#682 で判定を lib に 1 つにして差が無くなった。#682 Tier 3 #1 (ADR-024 への追記) は [ADR-081](adr/adr-081-single-fact-dispersion.md) と重なり、[ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md) の方針で convention を増やさない。#682 Tier 3 #2 (`off_trunk` の doc) は、次に `fallback.rs` を触るときに足せば足りる。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
+
+### 順位 637: hooks-stop-report-language の e2e が、config を exe の隣の共有ファイルに書かない
+
+> **動機**: #681 の 1 回目の push が、変更と無関係な `hooks-stop-report-language` の e2e (`malformed_stdin_fails_open`) の失敗で止まった。再実行で通った。
+>
+> **由来**: `[defect:G2]`。テストの場はあったが、nextest がテストを別プロセスで走らせる場合を覆っていなかった。
+>
+> **種類**: Tier 2 — テストの隔離の修正。工数 S。
+>
+> **参照**: #681、`src/hooks-stop-report-language/tests/e2e.rs` (`ensure_config_beside_exe` L43、`WRITE_CONFIG_ONCE` L27)、`src/hooks-pre-tool-validate/tests/smoke.rs` (L216-222、exe を tempdir にコピーする形)、[ADR-041](adr/adr-041-test-isolation-patterns.md)
+
+#### 背景
+
+2026-12-08 にコードで確かめた。exe は自分の隣の `hooks-config.toml` を読む。e2e は `target/debug/` の exe の隣に config を書き、並列の書き込みを `std::sync::Once` で 1 回に絞っている。nextest はテストごとに別プロセスで走るので `Once` は効かず、あるテストが書いている途中の config を別のテストの exe が読み得る。同じ形で config を使う e2e (`hooks-pre-tool-validate` の smoke / telemetry_e2e、`hooks-stop-quality` の t7) は、どれも exe と config を tempdir に置いており、exe の隣の共有ファイルに書いているのはこの crate だけである。flaky の原因は session の観測からの推定で、再現はまだしていない。
+
+#### 設計決定
+
+- 他の crate の e2e と同じく、テストごとに exe を tempdir へコピーし、その隣に config を書く。`Once` は消す
+- 着手時判断: 先に競合を再現できるか (nextest で該当テストを繰り返し走らせる) を試す。再現できなければ、推定の原因で直したことを PR に書く
+
+- [ ] テストごとに tempdir の exe と config を使う形に直す
+- [ ] `WRITE_CONFIG_ONCE` と、exe の隣に書く処理を消す
+- [ ] repo の config に `[stop_report_language]` が無いと失敗する検査 (false-green guard) が残っていることを確かめる
+
+#### 完了基準
+
+- e2e が `target/debug/` の exe の隣にファイルを書かない
+- nextest で e2e を繰り返し走らせて失敗しない
+
+### 順位 638: config の `blocked_patterns` に書かれた preset 名が、exe の知っている名前であることをテストで確かめる
+
+> **動機**: 順位 635 (#679) で、exe の知らない preset 名の形をした名前は読み飛ばすようにした。綴りを間違えた preset 名も同じく読み飛ばされ、その保護は知らせなく外れる。config と exe のずれは #676 と #679 で続けて起きている。
+>
+> **由来**: `[improvement]`。
+>
+> **種類**: Tier 2 — テストの追加。工数 S。
+>
+> **参照**: #679、`src/hooks-pre-tool-validate/src/blocked_patterns.rs` (`the_repository_config_lists_every_default_preset` L300)、`src/hooks-pre-tool-validate/src/presets/mod.rs` (`KNOWN_PRESET_NAMES` L34、`resolve_preset_or_custom` L118)、`.claude/hooks-config.toml`、`templates/hooks-config-python.toml`、`templates/hooks-config-typescript.toml`
+
+#### 背景
+
+2026-12-08 にコードで確かめた。`the_repository_config_lists_every_default_preset` は「既定で有効な preset が `.claude/hooks-config.toml` に載っているか」だけを見る。逆向きの「config に書かれた preset 名の形の名前が `KNOWN_PRESET_NAMES` に入っているか」を見るテストは無い。templates の 2 本 (`hooks-config-python.toml` / `hooks-config-typescript.toml`) も `blocked_patterns` を持つが、読むテストが無い。
+
+#### 設計決定
+
+- 対象は `.claude/hooks-config.toml` と、`blocked_patterns` を持つ templates の全ファイル
+- 判定は exe と同じ関数で行う。preset 名の形 (`has_preset_name_shape`、ハイフンでつないだ 2 語以上) をしていて `KNOWN_PRESET_NAMES` に無い名前があれば失敗させる。preset 名の形でない名前 (カスタム正規表現) は対象外
+- 検査の限界: 1 語の名前は preset 名の形にならず、カスタム正規表現として扱われる。`git` の綴りを間違えた `gti` のような 1 語の誤りは、このテストでは検出できない。この限界はテストの doc に書く
+- 既定の preset が config に載っているかの既存の検査 (`the_repository_config_lists_every_default_preset`) は `.claude/hooks-config.toml` だけを読み、templates は読まない。この PR では広げない
+- 新しい preset を足す PR では config と exe が同じ PR で変わるので、このテストはその PR の中では通る
+
+- [ ] テストを足し、綴りを間違えた 2 語以上の名前 (例: `jj-push-gaurd`) を config に入れると落ちることを確かめる (変異確認)
+- [ ] templates に `blocked_patterns` を持つファイルが増えても対象から漏れないよう、ファイルの列挙を固定名にしない
+
+#### 完了基準
+
+- 本リポジトリと templates の config にある preset 名の形の名前が、すべて exe の知っている名前であることがテストで固定されている
+- 1 語の名前を検査しないことが、テストの doc に書かれている
+
+### 順位 639: ADR-006 § 改訂 (2026-12-05) の「守りは弱くならない」に、派生プロジェクトの fail-open を書く
+
+> **動機**: #679 の feedback report の指摘。ADR-006 は「守りは弱くならない」と無条件に書いている。派生プロジェクトの config に preset 名の形をしたカスタム正規表現 (例: `rm-rf`) があると、exe の更新後に読み飛ばされ、その保護は知らせなく外れる。
+>
+> **由来**: `[improvement]`。
+>
+> **種類**: Tier 3 — ADR の記述の修正。工数 XS。
+>
+> **参照**: #679、[ADR-006](adr/adr-006-config-driven-hooks.md) § 改訂 (2026-12-05) の決定 (L126-129)、[ADR-043](adr/adr-043-security-gates-fail-closed.md)
+
+#### 背景
+
+2026-12-08 に ADR を確かめた。決定の 2 項目目は「守りは弱くならない」と書き、3 項目目は「本リポジトリと templates の config に該当は無い」と書く。派生プロジェクトの config は確かめていない。順位 638 のテストも本リポジトリと templates しか見ないので、派生プロジェクトのこの場合は ADR に書くしかない。
+
+#### 設計決定
+
+- 「守りは弱くならない」を、本リポジトリと templates の config に限った主張に直す
+- 派生プロジェクトの config にある preset 名の形のカスタム正規表現は、exe の更新後に読み飛ばされて保護が外れる (fail-open) ことを書く
+- 気付く手段も書く。`pnpm deploy:hooks` (`scripts/deploy-hooks.ts`) は exe をコピーするだけで `blocked_patterns` を検査しないので、更新の時点では何も出ない。警告は、更新後に hook が空でない Bash / PowerShell の呼び出しを検査したときに stderr へ出る
+- 着手時判断: 派生プロジェクトの config を実際に確かめ、該当があるかを書くか
+
+- [ ] ADR-006 § 改訂 (2026-12-05) の決定を書き直す
+
+#### 完了基準
+
+- ADR-006 が、派生プロジェクトでの fail-open を条件付きで書いている
