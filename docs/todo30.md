@@ -55,11 +55,13 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 - [ ] 着手時判断: knowledge を丸ごと shadow するか、数値の行だけを上書きする手段が takt にあるかを確かめて決める
 - [ ] shadow を入れ、3 つの workflow がそれを読むことを確かめる
 - [ ] `file_length.rs` のメッセージの「200-400 行が目安」を残すかどうかを決める
+- [ ] [ADR-080](adr/adr-080-rust-module-split-invariants.md) に、閾値の正がどこにあり、ほかの層 (Stop の `[file_length_gate]`・週次の `file-length-watchlist`) はそれを参照する、と書く (週次レビュー WR-2026-12-09-A06 で追記、`.claude/weekly-reviews/2026-12-09.md`。facet は `.claude/hooks-config.toml` の L257-261・L367-369・L409-410 を挙げた)
 
 #### 完了基準
 
 - takt のレビューが 300 行超のファイルを、ファイル長だけを理由に REJECT しない
 - 閾値の正が hook の定数にあり、ほかの箇所は数値を持たないか、持つ場合は hook の定数への相互参照が付いている (facet knowledge の shadow は数値を持たない)
+- ADR-080 を読めば、閾値の正がどこにあるかが分かる
 
 ### 順位 625: 台帳の棚卸し手順の検査範囲を `docs/todo-summary*.md` に広げる
 
@@ -300,3 +302,139 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 #### 完了基準
 
 - ADR-006 が、派生プロジェクトでの fail-open を条件付きで書いている
+
+## 週次レビュー採用 (2026-12-09)
+
+> 採否の記録は `.claude/weekly-reviews/2026-12-09.md` にある。採用 9 件のうち 3 件は既存の順位への追記で済ませた (C01 → 順位 364 (todo27.md)、T01 → 順位 428 (todo22.md)、A06 → 順位 624 (本ファイル))。以下は新規に起票した 6 件。
+
+### 順位 640: ADR-031 の workflow 構成を、決定論 scan 3 つの現状に合わせる
+
+> **動機**: ADR-031 は weekly-review の構成を「5 review facets + 1 file-size scan」「6 facet」と書いたままである。`.takt/workflows/weekly-review.yaml` には 2026-08-14 に `workspace-hygiene-scan`、2026-08-17 に `ledger-candidates` が入っており、ADR と実装がずれている。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-A01 で採用 (severity=medium, facet=architecture, category=adr-alignment)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、[ADR-031](adr/adr-031-weekly-review-pipeline.md) L131・L149・L151・L182・L193-204・L234、`.takt/workflows/weekly-review.yaml`
+
+#### 背景
+
+2026-12-09 に確認した。L193 の見出しは「5 review facets + 1 file-size scan + 1 aggregate」で、L204 の表には `file-length-watchlist` しか無い。L149 と L151 の「6 facet」は、ネットワーク隔離の範囲を数で書いている。
+
+#### 設計決定
+
+- [ ] L193 の見出し、L195 の説明、L204 の表、L234 の並列構成に、`workspace-hygiene-scan` と `ledger-candidates` を足す
+- [ ] L131・L149・L151・L182 の「6 facet」「file-size scan」を「5 review facet + 決定論 scan 3 つ」に直す
+
+#### 完了基準
+
+- ADR-031 の構成の記述が、`weekly-review.yaml` の parallel step と同じものを挙げている
+
+### 順位 641: ledger 系 CLI 2 つの `cli-docs-lint` への依存を、lib crate へ移す
+
+> **動機**: `cli-ledger-cleanup` と `cli-ledger-removal-check` が、別の CLI crate である `cli-docs-lint` に依存し、その `docs_files` モジュールを import している。共有ロジックが exe の crate にあり、ADR-012 (`cli-` はスクリプトから呼ぶ CLI) と ADR-024 (共通処理は lib に置く) に合わない。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-A02 で採用 (severity=medium, facet=architecture, category=layer-violation)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`src/cli-ledger-cleanup/Cargo.toml:17`、`src/cli-ledger-cleanup/src/apply.rs:16`、`src/cli-ledger-removal-check/Cargo.toml:14`、`src/cli-ledger-removal-check/src/main.rs:29`、`src/cli-docs-lint/src/docs_files.rs`、[ADR-012](adr/adr-012-src-naming-convention.md)、[ADR-024](adr/adr-024-shared-jj-helpers-library.md)
+
+#### 背景
+
+2026-12-09 に確認した。2 つの crate は `is_summary_file_name` / `is_todo_file_name` / `list_docs_files` / `SUMMARY_FILE_PREFIX` を使う。どのファイルが順位 table かの定義を 1 か所に置くため、Phase F の F1 で `cli-docs-lint` 側に集約した経緯がある (両 Cargo.toml のコメント)。移し先の候補 `lib-docs-policy` は既にある。
+
+#### 設計決定
+
+- [ ] 着手時判断: `docs_files` を `lib-docs-policy` へ移すか、別の lib crate を作るかを、`lib-docs-policy` の責務と照らして決める
+- [ ] 移した先を 3 crate (`cli-docs-lint` / `cli-ledger-cleanup` / `cli-ledger-removal-check`) から参照し、依存の循環が無いことを Cargo.toml で確かめる
+- [ ] 振る舞いを変えない移設なので、ADR-080 の不変条件 (behavior 不変 / `pub(crate)`) に従う
+
+#### 完了基準
+
+- `cli-` で始まる crate が、ほかの `cli-` crate に依存していない
+- 順位 table のファイル判定の定義が 1 か所にある
+
+### 順位 642: push_jj_bookmark の jj I/O 関数の複製を、lib-jj-helpers に寄せる
+
+> **動機**: `cli-push-runner` と `cli-pr-monitor` の `stages/push_jj_bookmark.rs` が、jj を呼ぶ I/O 層 (`CrateJj` / `run_jj` / `set_bookmark` / `run_jj_log` / `apply_bookmarks` / `determine_target_revision`) を複製しており、中身が分かれ始めている。push-runner は `wait_with_timeout_basic`、pr-monitor は `wait_with_timeout_safe` を使い、timeout したときの kill / reap の挙動が違う可能性がある。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-S01 で採用 (severity=medium, facet=simplicity, category=harness-duplication)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`src/cli-push-runner/src/stages/push_jj_bookmark.rs:26-143`、`src/cli-pr-monitor/src/stages/push_jj_bookmark.rs:40-144`、`src/lib-subprocess/`、[ADR-024](adr/adr-024-shared-jj-helpers-library.md)、[ADR-044](adr/adr-044-subprocess-utility-extraction-boundary.md)
+
+#### 背景
+
+2026-12-09 に確認した。6 つの関数は両ファイルにあり、`run_jj` の wait は L119 (`_basic`) と L120 (`_safe`) で違う。bookmark 前進の判定は順位 621 (#682) で lib に 1 つにしたが、jj を呼ぶ I/O 層は両 crate に残った。
+
+#### 設計決定
+
+- [ ] 着手時判断: `wait_with_timeout_basic` と `_safe` の違いを読み、どちらに揃えるかと、その理由を決める。timeout したときの挙動の違いが実際に問題になるかも、ここで確かめる
+- [ ] `run_jj` / `run_jj_log` / `set_bookmark` / `determine_target_revision` / `apply_bookmarks` を `lib-jj-helpers` へ移し、両 crate から呼ぶ
+- [ ] 揃えた wait の選択理由を doc comment に残す
+
+#### 完了基準
+
+- 2 つの crate の `push_jj_bookmark.rs` に、jj を呼ぶ I/O 関数の複製が無い
+- jj の timeout 時の挙動が、push 前と PR 作成後で同じである
+
+### 順位 643: deletion_guard のレビュー回数名のテストを、挙動名のテストに分ける
+
+> **動機**: `tests_allowlist.rs` の `coderabbit_*_review_findings` という関数が、レビューの回数で名付けられ、1 関数に無関係な挙動 (cd の追跡・PowerShell の here-string・cmd の `^` エスケープ) を束ねている。最初の assert が落ちると後続が検査されず、失敗の原因を特定しにくい。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-S02 で採用 (severity=medium, facet=simplicity, category=test-anti-pattern)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`src/hooks-pre-tool-validate/src/deletion_guard/tests_allowlist.rs` L227 (third)・L282 (fourth)・L323 (fifth)・L340 (sixth)・L417 (seventh)・L588 (eleventh)・L618 (twelfth)
+
+#### 背景
+
+facet は third〜seventh の 5 関数を挙げたが、2026-12-09 に確認すると eleventh と twelfth もあり、計 7 関数だった。保護そのものは効いているので、緊急性は低い。
+
+#### 設計決定
+
+- [ ] 7 関数の assert を、挙動ごとのテスト (例: `cd_tracking_reaches_if_and_case_blocks`) に分ける。由来の PR 番号と指摘元は doc comment に残す
+- [ ] 着手時判断: 分けたテストを `tests.rs` と `tests_allowlist.rs` のどちらに置くかを、両ファイルの分割基準を読んで決める
+
+#### 完了基準
+
+- `tests_allowlist.rs` に、レビューの回数で名付けたテスト関数が無い
+- 分割の前後でテストが検査する入力の集合が変わっていない (assert の数が減っていない)
+
+### 順位 644: 許可リストの引数ワイルドカードを、実行できる範囲に合わせて絞る
+
+> **動機**: `.claude/settings.json` の allow に、引数を無制限に許すワイルドカードがある。`Bash(*cli-pr-monitor.exe* --monitor-only)` の先頭の `*` は前方を広く吸い、コマンド連結で意図しない実行が通るかは harness の判定次第になる。`Bash(pnpm -s mutate *)` も同じ形である。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-C02 で採用 (severity=medium, facet=security, category=injection)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`.claude/settings.json` L4-13、`scripts/wsl-run/wsl-run.ts` (冒頭の「確認なしで走るための制限」)、`scripts/mutate/mutate.ts`
+
+#### 背景
+
+facet は `wsl-run` の引数処理を読んでいなかった。2026-12-09 に確認すると、`wsl-run` は cargo の特定のサブコマンドしか走らせず、`--config` / `-Z` / `RUSTFLAGS` などのプログラムを指定できる引数も拒否する。任意のスクリプトは許可リストに無い `wsl-script` に分けてある。したがって残る対象は `cli-pr-monitor` と `mutate` の 2 つである。
+
+#### 設計決定
+
+- [ ] `cli-pr-monitor` の allow を、exe のパスを固定した形 (`{{CLAUDE_DIR}}` 相当の実パス) に置き換える。複合コマンドに対する harness の判定を実測してから形を決める
+- [ ] `mutate` が spec の中身として何を実行しうるかを読み、`cargo test` 以外を起動できるなら引数を絞る
+- [ ] 変更後に `pnpm lint:permissions` が通ることを確かめる
+
+#### 完了基準
+
+- 許可リストの各ワイルドカードについて、確認なしで走りうるコマンドの範囲が説明できる (説明できないものは絞るか外す)
+
+### 順位 645: hooks-post-tool-comment-lint-rust の 4 つの役割を、ADR-012 と照らして整理する
+
+> **動機**: `hooks-post-tool-comment-lint-rust` は 1 つの exe で、PostToolUse のコメント lint、ファイルサイズの検査、Stop の file-length gate (`--check-modified-files`)、takt の fix step の `--fix-metrics-check` の 4 役割を持つ。ADR-012 の `hooks-` の定義 (Claude Code が自動で呼ぶ hook) を超えている。
+>
+> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-A04 で採用 (severity=medium, facet=architecture, category=adr-naming)
+>
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`src/hooks-post-tool-comment-lint-rust/src/` (`comment_lint.rs` / `file_length.rs` / `fix_metrics_check.rs` / `modified_files_check.rs` / `main.rs`)、`.claude/hooks-config.toml` L369・L409、[ADR-012](adr/adr-012-src-naming-convention.md)
+
+#### 背景
+
+exe の分割は deploy・テンプレート・config の参照先の更新を伴い、費用が大きい。ADR-012 に例外として追記するだけなら安く済む。実害は観測されていない。
+
+#### 設計決定
+
+- [ ] 着手時判断: Stop の gate と `--fix-metrics-check` を `cli-` の exe に切り出すか、ADR-012 に例外として理由を追記するかを決める
+- [ ] どちらの場合も、`--fix-metrics-check` を呼ぶ takt facet と exe の対応を ADR に書く
+
+#### 完了基準
+
+- exe の役割と名前の対応が、ADR-012 の定義か、その例外の記述で説明できる

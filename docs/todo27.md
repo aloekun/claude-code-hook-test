@@ -51,6 +51,8 @@
 >
 > **参照**: [ADR-068](adr/adr-068-fix-step-authority-boundary.md) § 決定 3 / 残課題、[ADR-054](adr/adr-054-prompt-injection-trust-boundary-defense.md) § 欠点 (pre-push 展開の予告元)、`src/cli-pr-monitor/src/stages/scope_guard.rs` (post-pr 側の先行実装)、PR #348 security review 注記。依存: WP-17 再分割 PR (lib-scope-guard の land) 後が効率的。
 >
+> **週次レビューでの再検出 (2026-12-09)**: WR-2026-12-09-C01 (severity=medium, facet=security) が同じ穴を指摘した。WR-2026-11-10-C01 に続いて 2 回目の検出になる。2026-12-09 の時点で `src/cli-push-runner` は `find_out_of_scope` も `DENIED_DIRS` / `DENIED_FILES` も参照しておらず、未着手のままである。facet の提案は本順位の優先度を上げること。参照: `.claude/weekly-reviews/2026-12-09.md`
+>
 > **種類**: Tier 1 — push 前の検査 (scope guard) の展開。工数 M。
 
 #### 作業計画
