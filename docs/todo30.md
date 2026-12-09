@@ -305,7 +305,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 ## 週次レビュー採用 (2026-12-09)
 
-> 採否の記録は `.claude/weekly-reviews/2026-12-09.md` にある。採用 9 件のうち 3 件は既存の順位への追記で済ませた (C01 → 順位 364 (todo27.md)、T01 → 順位 428 (todo22.md)、A06 → 順位 624 (本ファイル))。以下は新規に起票した 6 件。
+> 採否の記録は `.claude/weekly-reviews/2026-12-09.md` にある。採用 9 件のうち 4 件は既存の順位への追記で済ませた (C01 → 順位 364 (todo27.md)、T01 → 順位 428 (todo22.md)、A06 → 順位 624 (本ファイル)、A02 → 順位 606 (todo29.md))。以下は新規に起票した 5 件。A02 は一度順位 641 として起票したが、PR #684 のレビューで順位 606 と同じタスクだと分かったので 606 へ統合した。641 は欠番とし、再利用しない。
 
 ### 順位 640: ADR-031 の workflow 構成を、決定論 scan 3 つの現状に合わせる
 
@@ -327,29 +327,6 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 #### 完了基準
 
 - ADR-031 の構成の記述が、`weekly-review.yaml` の parallel step と同じものを挙げている
-
-### 順位 641: ledger 系 CLI 2 つの `cli-docs-lint` への依存を、lib crate へ移す
-
-> **動機**: `cli-ledger-cleanup` と `cli-ledger-removal-check` が、別の CLI crate である `cli-docs-lint` に依存し、その `docs_files` モジュールを import している。共有ロジックが exe の crate にあり、ADR-012 (`cli-` はスクリプトから呼ぶ CLI) と ADR-024 (共通処理は lib に置く) に合わない。
->
-> **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-A02 で採用 (severity=medium, facet=architecture, category=layer-violation)
->
-> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`src/cli-ledger-cleanup/Cargo.toml:17`、`src/cli-ledger-cleanup/src/apply.rs:16`、`src/cli-ledger-removal-check/Cargo.toml:14`、`src/cli-ledger-removal-check/src/main.rs:29`、`src/cli-docs-lint/src/docs_files.rs`、[ADR-012](adr/adr-012-src-naming-convention.md)、[ADR-024](adr/adr-024-shared-jj-helpers-library.md)
-
-#### 背景
-
-2026-12-09 に確認した。2 つの crate は `is_summary_file_name` / `is_todo_file_name` / `list_docs_files` / `SUMMARY_FILE_PREFIX` を使う。どのファイルが順位 table かの定義を 1 か所に置くため、Phase F の F1 で `cli-docs-lint` 側に集約した経緯がある (両 Cargo.toml のコメント)。移し先の候補 `lib-docs-policy` は既にある。
-
-#### 設計決定
-
-- [ ] 着手時判断: `docs_files` を `lib-docs-policy` へ移すか、別の lib crate を作るかを、`lib-docs-policy` の責務と照らして決める
-- [ ] 移した先を 3 crate (`cli-docs-lint` / `cli-ledger-cleanup` / `cli-ledger-removal-check`) から参照し、依存の循環が無いことを Cargo.toml で確かめる
-- [ ] 振る舞いを変えない移設なので、ADR-080 の不変条件 (behavior 不変 / `pub(crate)`) に従う
-
-#### 完了基準
-
-- `cli-` で始まる crate が、ほかの `cli-` crate に依存していない
-- 順位 table のファイル判定の定義が 1 か所にある
 
 ### 順位 642: push_jj_bookmark の jj I/O 関数の複製を、lib-jj-helpers に寄せる
 
@@ -398,18 +375,19 @@ facet は third〜seventh の 5 関数を挙げたが、2026-12-09 に確認す�
 
 ### 順位 644: 許可リストの引数ワイルドカードを、実行できる範囲に合わせて絞る
 
-> **動機**: `.claude/settings.json` の allow に、引数を無制限に許すワイルドカードがある。`Bash(*cli-pr-monitor.exe* --monitor-only)` の先頭の `*` は前方を広く吸い、コマンド連結で意図しない実行が通るかは harness の判定次第になる。`Bash(pnpm -s mutate *)` も同じ形である。
+> **動機**: `.claude/settings.json` の allow に、引数を無制限に許すワイルドカードがある。`Bash(*cli-pr-monitor.exe* --monitor-only)` の先頭の `*` は前方を広く吸い、コマンド連結で意図しない実行が通るかは harness の判定次第になる。`Bash(pnpm -s mutate *)` と `Bash(pnpm -s wsl-run *)` も同じ形である。
 >
 > **本タスクの位置づけ**: 週次レビュー WR-2026-12-09-C02 で採用 (severity=medium, facet=security, category=injection)
 >
-> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`.claude/settings.json` L4-13、`scripts/wsl-run/wsl-run.ts` (冒頭の「確認なしで走るための制限」)、`scripts/mutate/mutate.ts`
+> **参照**: `.claude/weekly-reviews/2026-12-09.md`、`.claude/settings.json` L4-13、`scripts/wsl-run/wsl-run.ts` (冒頭の「確認なしで走るための制限」と、L64 の `FORBIDDEN_CARGO_ARGS`)、`scripts/mutate/mutate.ts`
 
 #### 背景
 
-facet は `wsl-run` の引数処理を読んでいなかった。2026-12-09 に確認すると、`wsl-run` は cargo の特定のサブコマンドしか走らせず、`--config` / `-Z` / `RUSTFLAGS` などのプログラムを指定できる引数も拒否する。任意のスクリプトは許可リストに無い `wsl-script` に分けてある。したがって残る対象は `cli-pr-monitor` と `mutate` の 2 つである。
+`wsl-run` は cargo の特定のサブコマンドしか走らせず、`--config` / `-Z` / `RUSTFLAGS` などのプログラムを指定できる引数も拒否する。任意のスクリプトは許可リストに無い `wsl-script` に分けてある。ただし PR #684 のレビューで、`cargo nextest run --archive-file <path>` が `FORBIDDEN_CARGO_ARGS` を通ることが分かった。nextest は archive の中のテストバイナリを実行するので、WSL から読める archive があれば、そのバイナリを確認なしに実行できる。したがって対象は `cli-pr-monitor` / `mutate` / `wsl-run` の 3 つである。
 
 #### 設計決定
 
+- [ ] `wsl-run` で、nextest の外部入力を読むオプションを拒否する。`--archive-file` に加え、同じ系統の `--binaries-metadata` / `--cargo-metadata` / `--workspace-remap` / `--target-dir-remap` も、何を読み込んで実行しうるかを確かめて決める。拒否するオプションごとに、拒否されることをテストで固定する
 - [ ] `cli-pr-monitor` の allow を、exe のパスを固定した形 (`{{CLAUDE_DIR}}` 相当の実パス) に置き換える。複合コマンドに対する harness の判定を実測してから形を決める
 - [ ] `mutate` が spec の中身として何を実行しうるかを読み、`cargo test` 以外を起動できるなら引数を絞る
 - [ ] 変更後に `pnpm lint:permissions` が通ることを確かめる
