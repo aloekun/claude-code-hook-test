@@ -113,5 +113,10 @@
 | 637 | Tier 2 | **[defect:G2] hooks-stop-report-language の e2e が、config を exe の隣の共有ファイルに書かない** | todo30.md | S | なし (2026-12-08、#681 / #682 の post-merge feedback。#681 の push を flaky で止めた) |
 | 638 | Tier 2 | **[improvement] config の `blocked_patterns` に書かれた preset 名が、exe の知っている名前であることをテストで確かめる** | todo30.md | S | なし (2026-12-08、#679 の post-merge feedback。templates も対象) |
 | 639 | Tier 3 | **[improvement] ADR-006 § 改訂 (2026-12-05) の「守りは弱くならない」に、派生プロジェクトの fail-open を書く** | todo30.md | XS | なし (2026-12-08、#679 の post-merge feedback) |
+| 640 | Tier 3 | **[improvement] ADR-031 の workflow 構成を、決定論 scan 3 つの現状に合わせる** | todo30.md | XS | なし (2026-12-09、WR-2026-12-09-A01) |
+| 642 | Tier 2 | **[improvement] push_jj_bookmark の jj I/O 関数の複製を、lib-jj-helpers に寄せる** | todo30.md | M | なし (2026-12-09、WR-2026-12-09-S01。wait variant の揃え方は着手時判断) |
+| 643 | Tier 2 | **[improvement] deletion_guard のレビュー回数名のテストを、挙動名のテストに分ける** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-S02。7 関数が対象) |
+| 644 | Tier 1 | **[improvement] 許可リストの引数ワイルドカードを、実行できる範囲に合わせて絞る** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-C02。対象は cli-pr-monitor / mutate / wsl-run。wsl-run は nextest の `--archive-file` が検査を通る (PR #684 のレビュー)) |
+| 645 | Tier 3 | **[improvement] hooks-post-tool-comment-lint-rust の 4 つの役割を、ADR-012 と照らして整理する** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-A04。分割か ADR の例外追記かは着手時判断) |
 
 **着手順**: 本 table は着手の順番を持たない。何から着手するかは、着手するときにその時点の状況で決める ([ADR-090](adr/adr-090-todo-tier-as-kind.md) 決定 4)。2026-11-12 まであった「戦略」の行 (Tier 1 → 2 → 3 の順に片付ける) は、Tier を優先度として扱っていたため削除した。

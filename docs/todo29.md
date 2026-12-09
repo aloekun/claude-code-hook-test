@@ -320,6 +320,8 @@
 
 - `lib-ledger` の `lib.rs` は 792 行で 800 行の gate に近いため、`docs_files` は独立したモジュールのまま移す
 - 順位 592 も `list_docs_files` を変更するので、同時に着手するときは順序を決める
+- 移した `docs_files` は 3 つの crate から参照するので、モジュールと crate をまたいで使う項目は `pub` にする。crate の中だけで使う項目は `pub(crate)` のままにする (ADR-080 の `pub(crate)` は crate 内のモジュール分割の規約で、crate 間の共有 API には当たらない)。PR #684 のレビューで追記
+- 週次レビュー WR-2026-12-09-A02 が同じ依存を再検出した (`.claude/weekly-reviews/2026-12-09.md`)。2 回目の検出になる
 
 - [ ] `docs_files.rs` をテストごと `lib-ledger` へ移し、`cli-docs-lint` / `cli-ledger-removal-check` / `cli-ledger-cleanup` の参照を置き換える
 - [ ] `lib-ledger` の `[dev-dependencies]` に `tempfile` を加える

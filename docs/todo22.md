@@ -215,6 +215,8 @@
 > **参照**: [main.rs](../src/cli-merge-pipeline/src/main.rs) (`parse_pr_flag`)、`src/hooks-pre-tool-validate/src/presets/`、[ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md)。
 >
 > **種類**: Tier 1 — PreToolUse hook のブロックパターンの追加。工数 S。
+>
+> **前提の陳腐化 (週次レビュー WR-2026-12-09-T01 で追記)**: 台帳 (`docs/claude-code-web-tasks.md`) の注意欄にある 2026-08-23 の実測では、`parse_pr_flag` は `0` を拒否済みで、未対応の入口は見つかっていない。本エントリと順位表は、まだ PreToolUse のブロックを設計する前提で書かれている。着手時判断: 再定義する (例: 新しい CLI が `--pr` を取るときの漏れをテストで防ぐ) か、不採用の根拠を記録して詳細・順位表・台帳の行を削除するかを、まず決める。参照: `.claude/weekly-reviews/2026-12-09.md`
 
 #### 作業計画
 
