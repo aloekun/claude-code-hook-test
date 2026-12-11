@@ -118,5 +118,8 @@
 | 643 | Tier 2 | **[improvement] deletion_guard のレビュー回数名のテストを、挙動名のテストに分ける** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-S02。7 関数が対象) |
 | 644 | Tier 1 | **[improvement] 許可リストの引数ワイルドカードを、実行できる範囲に合わせて絞る** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-C02。対象は cli-pr-monitor / mutate / wsl-run。wsl-run は nextest の `--archive-file` が検査を通る (PR #684 のレビュー)) |
 | 645 | Tier 3 | **[improvement] hooks-post-tool-comment-lint-rust の 4 つの役割を、ADR-012 と照らして整理する** | todo30.md | S | なし (2026-12-09、WR-2026-12-09-A04。分割か ADR の例外追記かは着手時判断) |
+| 646 | Tier 2 | **[improvement] nightly release の exe に artifact attestation を付け、置く前に検証する** | todo31.md | M | なし (2026-12-11、exe の出どころの整理。今の検証は同じ release の sha256 だけで、取れなければ飛ばす。クラウドで `gh` が使えるかは着手時に確かめる) |
+| 647 | Tier 1 | **[improvement] `target/` のビルド成果物を、エージェントが直接起動するのを止める** | todo31.md | S | なし (2026-12-11、Claude がテストバイナリを直接起動しかけた件) |
+| 648 | Tier 2 | **[improvement] Rust の依存の出どころと既知の脆弱性を、CI で検査する** | todo31.md | S-M | なし (2026-12-11、exe の出どころの整理。cargo-deny の sources と advisories から始める) |
 
 **着手順**: 本 table は着手の順番を持たない。何から着手するかは、着手するときにその時点の状況で決める ([ADR-090](adr/adr-090-todo-tier-as-kind.md) 決定 4)。2026-11-12 まであった「戦略」の行 (Tier 1 → 2 → 3 の順に片付ける) は、Tier を優先度として扱っていたため削除した。
