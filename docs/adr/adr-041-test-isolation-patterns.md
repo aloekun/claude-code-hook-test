@@ -65,6 +65,27 @@ PR #120 W-001 で初発見された問題: 当初のテスト `enrich_with_class
 > 本原則を検査として機械化しない判断: fixture ごとにスキーマが異なり、「どの値がテストの
 > 前提か」は regex でも AST でも判定できない ([ADR-042](adr-042-rule-vs-mechanism-boundary.md) Step 1)。
 
+### 原則 4: exe を spawn するテストは、exe の隣の共有ファイルに書かない (2026-12-11 追記)
+
+exe が自分の隣のファイル (`hooks-config.toml` など) を読む場合、テストは `target/debug/` の exe の
+隣に書かず、**テストごとに exe を tempdir へコピーし、その隣に書く**。
+
+1. **プロセス内の同期は nextest では効かない** — nextest はテストごとに別プロセスで走らせるので、
+   `std::sync::Once` や `Mutex` で書き込みを 1 回に絞っても、あるテストが書いている途中のファイルを
+   別のテストの exe が読む。
+2. **copy と spawn はロックで囲む** — `cargo test` は 1 プロセス内でテストを並列に走らせるので、
+   Linux では staging の copy と並列の spawn が `ETXTBSY` を起こす。機構は
+   `src/hooks-pre-tool-validate/tests/smoke.rs` の `EXEC_STAGING_LOCK` の doc にある。
+
+**由来** (順位 637): `hooks-stop-report-language` の e2e が exe の隣の config を `Once` で書いており、
+#681 の push を無関係な flaky で止めた。`--stress-count 200` で 9 回失敗し (exe が書きかけの config を
+読んで無効と判断する)、tempdir へ移した後は 0 回だった。実装例は
+`src/hooks-stop-report-language/tests/e2e.rs` の `stage_hook`。
+
+> 本原則を検査として機械化しない判断: 「exe が読むファイルを exe の隣に書いている」かは、書き込み先の
+> パスがどう組み立てられたかを追わないと判定できず、該当は本件の 1 crate だけだった
+> ([ADR-042](adr-042-rule-vs-mechanism-boundary.md) Step 1)。
+
 ### 実装例 (poll.rs の `enrich_with_classifier` 2 variants)
 
 `enrich_with_classifier_skips_when_disabled` (左 arm = `!enabled` 単独発火):
@@ -187,3 +208,4 @@ variant 3 が特に重要: variant 1 だけでは「関数が新値を提供し�
 
 - 2026-05-22: 初版 (順位 139 採用 PR で land、PR #120 W-001 + PR #168 の 2 PR 横断観測ベース)
 - 2026-05-27: § 関連 pattern: State Preservation Invariant 追加 (順位 142 採用、PR #168/169/170 連続観測ベース、cli-pr-monitor の write-once field 設計 + 3 variant 直交 test pattern を codify)
+- 2026-12-11: § 原則 4 追加 (順位 637。exe の隣の共有ファイルに書く e2e が nextest で flaky になった)

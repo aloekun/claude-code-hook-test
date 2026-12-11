@@ -118,6 +118,7 @@
 |---|---|
 | spike / 実験タスクの見送り (negative result) の 3 点セット | [ADR-042](docs/adr/adr-042-rule-vs-mechanism-boundary.md) § 追記 (2026-09-13) |
 | 外部 fixture 参照テストは値まで assert | [ADR-041](docs/adr/adr-041-test-isolation-patterns.md) § 原則 3 |
+| exe を spawn するテストは exe の隣の共有ファイルに書かない | [ADR-041](docs/adr/adr-041-test-isolation-patterns.md) § 原則 4 |
 | ファイル編集を始める前に `jj new` する | [ADR-045](docs/adr/adr-045-jj-workspace-parallel-sessions.md) § ファイル編集を始める前に `jj new` する |
 | LLM を含む自動化経路は実走でしか検証できない | [ADR-067](docs/adr/adr-067-phase-b-unattended-fix-push.md) § LLM を含む自動化経路は実走でしか検証できない |
 | Rust ファイル分割の制約条件 | [ADR-080](docs/adr/adr-080-rust-module-split-invariants.md) |

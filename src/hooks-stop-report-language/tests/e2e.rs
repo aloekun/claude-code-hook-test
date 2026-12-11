@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Once;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// spawn した exe の bounded wait (custom lint rule `no-unbounded-child-wait`)
 const HOOK_TIMEOUT_SECS: u64 = 30;
@@ -24,41 +24,66 @@ const ENGLISH_REPORT: &str = "The feedback items you chose have been filed in th
 
 const JAPANESE_REPORT: &str = "PR #636 をマージしました (master `7f3c425e`)。手元の作業コピーも master に追随しています。";
 
-static WRITE_CONFIG_ONCE: Once = Once::new();
+/// **exe の staging (copy) と spawn (fork〜exec) を相互排除する** ロック。
+///
+/// これが無いと Linux で `ETXTBSY` (`Text file busy`) が出る。あるテストの `fs::copy` が
+/// staging 先 exe の書き込み用 fd を開いている間に、同じプロセスの別テストが `Command::spawn` で
+/// fork すると、その fd が子へ複製され、子の exec が終わるまで閉じない。その間に元のテストが
+/// staging した exe を exec すると、カーネルが拒否する。テストごとに tempdir が別でも起きる。
+/// copy と spawn の両方を囲む必要がある (機構と実測は hooks-pre-tool-validate の smoke.rs の
+/// 同名ロックを参照。テスト専用コードは共有しない、ADR-084)。
+static EXEC_STAGING_LOCK: Mutex<()> = Mutex::new(());
+
+/// 先に panic したテストがあっても後続を道連れにしないよう、poisoning を無視して取り出す。
+fn exec_staging_guard() -> MutexGuard<'static, ()> {
+    EXEC_STAGING_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
-fn exe_path() -> PathBuf {
+fn built_exe() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_hooks-stop-report-language"))
 }
 
-/// exe は自 binary の隣の hooks-config.toml を読む。`cargo test` 時の binary は `target/debug/` に
-/// あり deploy 済み config が無いため、repo の config をもとにしたテスト用 config を隣に 1 回だけ
-/// 書く (並列テストの partial-copy race を Once で回避)。
+/// repo の config をもとにしたテスト用 config の本文。
 ///
 /// repo の config に `[stop_report_language]` が無ければ失敗させる (false-green guard)。
 /// `enabled` はテストが自分で true にする。運用で切り替える kill-switch に E2E を引きずらせない。
-fn ensure_config_beside_exe() {
-    WRITE_CONFIG_ONCE.call_once(|| {
-        let src = repo_root().join(".claude").join("hooks-config.toml");
-        let content = std::fs::read_to_string(&src)
-            .unwrap_or_else(|e| panic!("repo hooks-config.toml read failed: {e}"));
-        let mut config: toml::Value = toml::from_str(&content)
-            .unwrap_or_else(|e| panic!("repo hooks-config.toml parse failed: {e}"));
-        let section = config
-            .get_mut("stop_report_language")
-            .and_then(toml::Value::as_table_mut)
-            .unwrap_or_else(|| panic!("repo config に [stop_report_language] section が必要"));
-        section.insert("enabled".to_string(), toml::Value::Boolean(true));
-        let dst = exe_path()
-            .parent()
-            .expect("exe has a parent dir")
-            .join("hooks-config.toml");
-        let text = toml::to_string(&config).expect("test config を toml に書ける");
-        std::fs::write(&dst, text).unwrap_or_else(|e| panic!("write config beside exe failed: {e}"));
-    });
+fn test_config_text() -> String {
+    let src = repo_root().join(".claude").join("hooks-config.toml");
+    let content = std::fs::read_to_string(&src)
+        .unwrap_or_else(|e| panic!("repo hooks-config.toml read failed: {e}"));
+    let mut config: toml::Value = toml::from_str(&content)
+        .unwrap_or_else(|e| panic!("repo hooks-config.toml parse failed: {e}"));
+    let section = config
+        .get_mut("stop_report_language")
+        .and_then(toml::Value::as_table_mut)
+        .unwrap_or_else(|| panic!("repo config に [stop_report_language] section が必要"));
+    section.insert("enabled".to_string(), toml::Value::Boolean(true));
+    toml::to_string(&config).expect("test config を toml に書ける")
+}
+
+/// exe とテスト用 config を tempdir に置き、staging 先の exe パスを返す。
+/// 返り値の `TempDir` は spawn した子が終わるまで生かしておくこと (drop で削除される)。
+///
+/// exe は自 binary の隣の hooks-config.toml を読む。`target/debug/` の exe の隣に書くと、
+/// nextest がテストごとに別プロセスで走らせたとき、あるテストが書いている途中の config を
+/// 別のテストの exe が読む (#681 で push を止めた flaky。stress-count 200 で 9 回失敗を再現した)。
+/// テストごとに exe と config を自分の tempdir に置き、共有ファイルを作らない。
+fn stage_hook() -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().expect("create temp dir");
+    std::fs::write(tmp.path().join("hooks-config.toml"), test_config_text())
+        .expect("stage hooks-config.toml");
+    let exe_name = built_exe()
+        .file_name()
+        .expect("built exe has a file name")
+        .to_owned();
+    let staged_exe = tmp.path().join(exe_name);
+    let _guard = exec_staging_guard();
+    std::fs::copy(built_exe(), &staged_exe).expect("stage hook exe");
+    (tmp, staged_exe)
 }
 
 fn user_entry(text: &str) -> Value {
@@ -100,9 +125,12 @@ fn write_stdin_tolerating_early_exit(child: &mut std::process::Child, stdin_payl
 }
 
 /// exe を spawn して stdin payload を与え、(stdout, stderr) を返す
+///
+/// spawn だけを `EXEC_STAGING_LOCK` で囲む。子の待ち受けまでロックを持つと、並列テストが
+/// hook の実行時間ぶん直列化される。
 fn run_hook(stdin_payload: &str, override_env: Option<&str>) -> (String, String) {
-    ensure_config_beside_exe();
-    let mut cmd = Command::new(exe_path());
+    let (_staged_dir, exe) = stage_hook();
+    let mut cmd = Command::new(&exe);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -110,7 +138,9 @@ fn run_hook(stdin_payload: &str, override_env: Option<&str>) -> (String, String)
         Some(value) => cmd.env(OVERRIDE_ENV_VAR, value),
         None => cmd.env_remove(OVERRIDE_ENV_VAR),
     };
+    let guard = exec_staging_guard();
     let mut child = cmd.spawn().expect("spawn hook exe");
+    drop(guard);
     write_stdin_tolerating_early_exit(&mut child, stdin_payload);
     let stdout_handle = drain_pipe_unlimited(child.stdout.take().expect("child stdout"));
     let stderr_handle = drain_pipe_unlimited(child.stderr.take().expect("child stderr"));
