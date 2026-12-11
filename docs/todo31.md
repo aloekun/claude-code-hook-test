@@ -31,13 +31,14 @@
 - 着手時判断: クラウドの環境で `gh` が使えて認証されているかを確かめる。使えなければ、attestation の bundle を release に一緒に上げて別の手段で検証するかを決める
 
 - [ ] release workflow で、tar に attestation を付ける (`id-token: write` と `attestations: write` の権限を足す)
-- [ ] cloud-setup で、置く前に `gh attestation verify --repo <本リポジトリ>` を通す。通らなければ置かずに失敗させる
+- [ ] cloud-setup で、置く前に `gh attestation verify --repo <本リポジトリ> --signer-workflow <本リポジトリ>/.github/workflows/release-binaries.yml` を通す。通らなければ置かずに失敗させる。`--repo` だけでは、同じリポジトリの別の workflow が付けた attestation も通ってしまう
 - [ ] 改ざんした tar で検証が落ちることを確かめる
+- [ ] release workflow 以外の workflow が付けた attestation で検証が落ちることを確かめる
 - [ ] ADR-063 に、検証の方式と fail-closed の判断を書く
 
 #### 完了基準
 
-- このリポジトリの release workflow が作った tar でなければ、クラウドの環境の `.claude/` に置かれない
+- このリポジトリの release workflow が作った tar でなければ、クラウドの環境の `.claude/` に置かれない。同じリポジトリでも、別の workflow が attestation を付けた tar は置かれない
 
 ### 順位 647: `target/` のビルド成果物を、エージェントが直接起動するのを止める
 
