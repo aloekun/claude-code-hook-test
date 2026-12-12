@@ -212,39 +212,11 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 > 対象は #679〜#682 の feedback report (#680 は提案 0 件) である。Tier 1 と Tier 2 から選び、Tier 3 は Tier 3 でしか拾えないものだけを選んだ。ユーザーが採用したのは次の 3 件。
 >
-> - 順位 637: #681 Tier 2 #1 と #682 Tier 2 #1 (同じ提案)。#681 の 1 回目の push が、無関係なこのテストの flaky で止まった。
+> - 順位 637: #681 Tier 2 #1 と #682 Tier 2 #1 (同じ提案)。#681 の 1 回目の push が、無関係なこのテストの flaky で止まった。2026-12-11 に完了し、e2e が exe と config をテストごとに tempdir へ置く形にした ([ADR-041](adr/adr-041-test-isolation-patterns.md) § 原則 4)
 > - 順位 638: #679 Tier 2 #1。config と exe のずれが #676 と #679 で続けて起きた。
 > - 順位 639: #679 Tier 3 #1。派生プロジェクトの config の fail-open は、順位 638 のテストが見る範囲 (本リポジトリと templates) の外にあり、ADR にしか書けない。
 >
 > 却下したのは次のとおり。#679 Tier 1 #1 (未知の preset の警告を systemMessage でも出す) は、Bash の実行ごとに警告が出るうえ、stderr が画面に出るかを確かめていない。#679 Tier 1 #2 (push 出力の `Bypassed rule violations` 行を要約に載せる) は原因の切り分けが先で、再発防止策の形になっていない。#679 Tier 3 #2 (memory の `threads show` の引数) は memory を直し済み。#679 Tier 3 #3 / #4 は既存の ADR と重なるか、実害が無い。#681 Tier 1 #1 (`unnecessary_wraps`) は、対象の `get_bookmarks_in_range` が #682 で消えた。#681 Tier 2 #2 (マージ祖先の fixture) は #682 で足した (`two_bookmarks_merged_without_a_bookmark_stay`)。#681 Tier 2 #3 (テスト名の変更) は doc comment で誤読を防げている。#681 Tier 3 #1 (照会の差の記録) は、#682 で判定を lib に 1 つにして差が無くなった。#682 Tier 3 #1 (ADR-024 への追記) は [ADR-081](adr/adr-081-single-fact-dispersion.md) と重なり、[ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md) の方針で convention を増やさない。#682 Tier 3 #2 (`off_trunk` の doc) は、次に `fallback.rs` を触るときに足せば足りる。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 637: hooks-stop-report-language の e2e が、config を exe の隣の共有ファイルに書かない
-
-> **動機**: #681 の 1 回目の push が、変更と無関係な `hooks-stop-report-language` の e2e (`malformed_stdin_fails_open`) の失敗で止まった。再実行で通った。
->
-> **由来**: `[defect:G2]`。テストの場はあったが、nextest がテストを別プロセスで走らせる場合を覆っていなかった。
->
-> **種類**: Tier 2 — テストの隔離の修正。工数 S。
->
-> **参照**: #681、`src/hooks-stop-report-language/tests/e2e.rs` (`ensure_config_beside_exe` L43、`WRITE_CONFIG_ONCE` L27)、`src/hooks-pre-tool-validate/tests/smoke.rs` (L216-222、exe を tempdir にコピーする形)、[ADR-041](adr/adr-041-test-isolation-patterns.md)
-
-#### 背景
-
-2026-12-08 にコードで確かめた。exe は自分の隣の `hooks-config.toml` を読む。e2e は `target/debug/` の exe の隣に config を書き、並列の書き込みを `std::sync::Once` で 1 回に絞っている。nextest はテストごとに別プロセスで走るので `Once` は効かず、あるテストが書いている途中の config を別のテストの exe が読み得る。同じ形で config を使う e2e (`hooks-pre-tool-validate` の smoke / telemetry_e2e、`hooks-stop-quality` の t7) は、どれも exe と config を tempdir に置いており、exe の隣の共有ファイルに書いているのはこの crate だけである。flaky の原因は session の観測からの推定で、再現はまだしていない。
-
-#### 設計決定
-
-- 他の crate の e2e と同じく、テストごとに exe を tempdir へコピーし、その隣に config を書く。`Once` は消す
-- 着手時判断: 先に競合を再現できるか (nextest で該当テストを繰り返し走らせる) を試す。再現できなければ、推定の原因で直したことを PR に書く
-
-- [ ] テストごとに tempdir の exe と config を使う形に直す
-- [ ] `WRITE_CONFIG_ONCE` と、exe の隣に書く処理を消す
-- [ ] repo の config に `[stop_report_language]` が無いと失敗する検査 (false-green guard) が残っていることを確かめる
-
-#### 完了基準
-
-- e2e が `target/debug/` の exe の隣にファイルを書かない
-- nextest で e2e を繰り返し走らせて失敗しない
 
 ### 順位 638: config の `blocked_patterns` に書かれた preset 名が、exe の知っている名前であることをテストで確かめる
 
