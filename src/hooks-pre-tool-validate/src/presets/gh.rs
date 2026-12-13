@@ -10,10 +10,11 @@ pnpm create-pr は PR 作成後に CI・CodeRabbit の自動監視も開始し�
 
 **代わりに以下を実行してください:**
 ```
-pnpm create-pr -- --title "タイトル" --body "本文"
+pnpm create-pr -- --title "タイトル" --body-file <path>
 ```
 
--- 以降の引数はそのまま gh pr create に転送されます。"#;
+-- 以降の引数はそのまま gh pr create に転送されます。本文は scratchpad のファイルに Write で書き、
+そのパスを渡します (`--body` に複数行を渡すと 1 行目より後ろが捨てられる。ADR-095)。"#;
 
 const GH_PR_MERGE_MSG: &str = r#"**gh pr merge がブロックされました**
 

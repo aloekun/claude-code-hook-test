@@ -213,40 +213,10 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 > 対象は #679〜#682 の feedback report (#680 は提案 0 件) である。Tier 1 と Tier 2 から選び、Tier 3 は Tier 3 でしか拾えないものだけを選んだ。ユーザーが採用したのは次の 3 件。
 >
 > - 順位 637: #681 Tier 2 #1 と #682 Tier 2 #1 (同じ提案)。#681 の 1 回目の push が、無関係なこのテストの flaky で止まった。2026-12-11 に完了し、e2e が exe と config をテストごとに tempdir へ置く形にした ([ADR-041](adr/adr-041-test-isolation-patterns.md) § 原則 4)
-> - 順位 638: #679 Tier 2 #1。config と exe のずれが #676 と #679 で続けて起きた。
+> - 順位 638: #679 Tier 2 #1。config と exe のずれが #676 と #679 で続けて起きた。2026-12-13 に完了し、本リポジトリと templates の config にある preset 名の形の名前を、exe の知っている名前と照合するテストを足した (`blocked_patterns.rs` の `every_preset_shaped_name_in_the_configs_is_known`)
 > - 順位 639: #679 Tier 3 #1。派生プロジェクトの config の fail-open は、順位 638 のテストが見る範囲 (本リポジトリと templates) の外にあり、ADR にしか書けない。
 >
 > 却下したのは次のとおり。#679 Tier 1 #1 (未知の preset の警告を systemMessage でも出す) は、Bash の実行ごとに警告が出るうえ、stderr が画面に出るかを確かめていない。#679 Tier 1 #2 (push 出力の `Bypassed rule violations` 行を要約に載せる) は原因の切り分けが先で、再発防止策の形になっていない。#679 Tier 3 #2 (memory の `threads show` の引数) は memory を直し済み。#679 Tier 3 #3 / #4 は既存の ADR と重なるか、実害が無い。#681 Tier 1 #1 (`unnecessary_wraps`) は、対象の `get_bookmarks_in_range` が #682 で消えた。#681 Tier 2 #2 (マージ祖先の fixture) は #682 で足した (`two_bookmarks_merged_without_a_bookmark_stay`)。#681 Tier 2 #3 (テスト名の変更) は doc comment で誤読を防げている。#681 Tier 3 #1 (照会の差の記録) は、#682 で判定を lib に 1 つにして差が無くなった。#682 Tier 3 #1 (ADR-024 への追記) は [ADR-081](adr/adr-081-single-fact-dispersion.md) と重なり、[ADR-042](adr/adr-042-rule-vs-mechanism-boundary.md) の方針で convention を増やさない。#682 Tier 3 #2 (`off_trunk` の doc) は、次に `fallback.rs` を触るときに足せば足りる。起票の前に、各項目の前提をコードで確かめた ([ADR-075](adr/adr-075-verify-premises-before-acting.md))。
-
-### 順位 638: config の `blocked_patterns` に書かれた preset 名が、exe の知っている名前であることをテストで確かめる
-
-> **動機**: 順位 635 (#679) で、exe の知らない preset 名の形をした名前は読み飛ばすようにした。綴りを間違えた preset 名も同じく読み飛ばされ、その保護は知らせなく外れる。config と exe のずれは #676 と #679 で続けて起きている。
->
-> **由来**: `[improvement]`。
->
-> **種類**: Tier 2 — テストの追加。工数 S。
->
-> **参照**: #679、`src/hooks-pre-tool-validate/src/blocked_patterns.rs` (`the_repository_config_lists_every_default_preset` L300)、`src/hooks-pre-tool-validate/src/presets/mod.rs` (`KNOWN_PRESET_NAMES` L34、`resolve_preset_or_custom` L118)、`.claude/hooks-config.toml`、`templates/hooks-config-python.toml`、`templates/hooks-config-typescript.toml`
-
-#### 背景
-
-2026-12-08 にコードで確かめた。`the_repository_config_lists_every_default_preset` は「既定で有効な preset が `.claude/hooks-config.toml` に載っているか」だけを見る。逆向きの「config に書かれた preset 名の形の名前が `KNOWN_PRESET_NAMES` に入っているか」を見るテストは無い。templates の 2 本 (`hooks-config-python.toml` / `hooks-config-typescript.toml`) も `blocked_patterns` を持つが、読むテストが無い。
-
-#### 設計決定
-
-- 対象は `.claude/hooks-config.toml` と、`blocked_patterns` を持つ templates の全ファイル
-- 判定は exe と同じ関数で行う。preset 名の形 (`has_preset_name_shape`、ハイフンでつないだ 2 語以上) をしていて `KNOWN_PRESET_NAMES` に無い名前があれば失敗させる。preset 名の形でない名前 (カスタム正規表現) は対象外
-- 検査の限界: 1 語の名前は preset 名の形にならず、カスタム正規表現として扱われる。`git` の綴りを間違えた `gti` のような 1 語の誤りは、このテストでは検出できない。この限界はテストの doc に書く
-- 既定の preset が config に載っているかの既存の検査 (`the_repository_config_lists_every_default_preset`) は `.claude/hooks-config.toml` だけを読み、templates は読まない。この PR では広げない
-- 新しい preset を足す PR では config と exe が同じ PR で変わるので、このテストはその PR の中では通る
-
-- [ ] テストを足し、綴りを間違えた 2 語以上の名前 (例: `jj-push-gaurd`) を config に入れると落ちることを確かめる (変異確認)
-- [ ] templates に `blocked_patterns` を持つファイルが増えても対象から漏れないよう、ファイルの列挙を固定名にしない
-
-#### 完了基準
-
-- 本リポジトリと templates の config にある preset 名の形の名前が、すべて exe の知っている名前であることがテストで固定されている
-- 1 語の名前を検査しないことが、テストの doc に書かれている
 
 ### 順位 639: ADR-006 § 改訂 (2026-12-05) の「守りは弱くならない」に、派生プロジェクトの fail-open を書く
 
@@ -260,7 +230,7 @@ ADR-054 の「欠点 / 留意点」は、正当な修正が別ファイルの連
 
 #### 背景
 
-2026-12-08 に ADR を確かめた。決定の 2 項目目は「守りは弱くならない」と書き、3 項目目は「本リポジトリと templates の config に該当は無い」と書く。派生プロジェクトの config は確かめていない。順位 638 のテストも本リポジトリと templates しか見ないので、派生プロジェクトのこの場合は ADR に書くしかない。
+2026-12-08 に ADR を確かめた。決定の 2 項目目は「守りは弱くならない」と書き、3 項目目は「本リポジトリと templates の config に該当は無い」と書く。派生プロジェクトの config は確かめていない。順位 638 で足したテスト (`blocked_patterns.rs` の `every_preset_shaped_name_in_the_configs_is_known`) も本リポジトリと templates しか見ないので、派生プロジェクトのこの場合は ADR に書くしかない。
 
 #### 設計決定
 

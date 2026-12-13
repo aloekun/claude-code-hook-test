@@ -103,14 +103,12 @@
 | 616 | Tier 1 | **[improvement] `pnpm threads fixed` / `rejected` の要約を、標準入力からも受け取る** | todo29.md | M | なし (2026-11-23、#661 の post-merge feedback。#660 の候補も同じ事象) |
 | 617 | Tier 2 | **[improvement] post-merge feedback が読む会話記録から、無関係な記録を除く** | todo29.md | M | なし (2026-11-23、#658 / #661 の post-merge feedback。別 session の記録を混ぜるのが仕様かを着手時に確かめる) |
 | 618 | Tier 2 | **[improvement] Outside diff の節のパーサのテストに、CommonMark 仕様書の fence の例を入れる** | todo29.md | M | なし (2026-11-23、#657 の post-merge feedback) |
-| 619 | Tier 2 | **[improvement] guard と preset の案内文に書いたコマンドが、有効な preset に止められないことを検査する** | todo29.md | S | なし (2026-11-23、#660 の post-merge feedback) |
 | 624 | Tier 3 | **[improvement] ファイル長と関数長の閾値を、hook の定数を持ち主にして揃える** | todo30.md | S | なし (2026-11-23、WR-2026-11-23-A02。builtin knowledge の shadow 方法は着手時判断) |
 | 625 | Tier 3 | **[improvement] 台帳の棚卸し手順の検査範囲を `docs/todo-summary*.md` に広げる** | todo30.md | XS | なし (2026-11-23、WR-2026-11-23-T01) |
 | 627 | Tier 3 | **[improvement] 順位 6 (Branch Protection の整備) の要否と完了状況を確かめる** | todo30.md | XS | なし (2026-11-23、WR-2026-11-23-T02) |
 | 628 | Tier 1 | **[improvement] scope guard の allowlist を、finding のファイルと PR の diff の対象ファイルの積集合にする** | todo30.md | M | なし (2026-11-24、順位 622 の設計決定 (b) を切り出し。過去の post-pr fix の実績確認が先) |
 | 630 | Tier 2 | **[improvement] PR 検出の「push 先は本家」という前提を、仕様としてコードとテストに書く** | todo30.md | S | なし (2026-11-25、#665 の post-merge feedback) |
 | 636 | Tier 2 | **[improvement] weekly-review の finding を、集約の前にソースと突き合わせて確かめる step を足す** | todo30.md | M | なし (2026-12-04、insights 2026-12-02 の On the Horizon。誤検知の割合を ADR-031 の閾値と比べる) |
-| 638 | Tier 2 | **[improvement] config の `blocked_patterns` に書かれた preset 名が、exe の知っている名前であることをテストで確かめる** | todo30.md | S | なし (2026-12-08、#679 の post-merge feedback。templates も対象) |
 | 639 | Tier 3 | **[improvement] ADR-006 § 改訂 (2026-12-05) の「守りは弱くならない」に、派生プロジェクトの fail-open を書く** | todo30.md | XS | なし (2026-12-08、#679 の post-merge feedback) |
 | 640 | Tier 3 | **[improvement] ADR-031 の workflow 構成を、決定論 scan 3 つの現状に合わせる** | todo30.md | XS | なし (2026-12-09、WR-2026-12-09-A01) |
 | 642 | Tier 2 | **[improvement] push_jj_bookmark の jj I/O 関数の複製を、lib-jj-helpers に寄せる** | todo30.md | M | なし (2026-12-09、WR-2026-12-09-S01。wait variant の揃え方は着手時判断) |
