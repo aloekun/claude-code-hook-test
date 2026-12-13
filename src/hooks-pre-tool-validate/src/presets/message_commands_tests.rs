@@ -139,10 +139,14 @@ fn repo_root() -> PathBuf {
 
 /// 本リポジトリの config で有効な preset。
 fn repository_patterns() -> Vec<SourcedPattern> {
+    build_blocked_patterns(&repository_config())
+}
+
+/// 本リポジトリの config (`.claude/hooks-config.toml`)。
+fn repository_config() -> Config {
     let path = repo_root().join(".claude/hooks-config.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} を読めない: {e}", path.display()));
-    let config: Config = toml::from_str(&text).expect("hooks-config.toml を parse できる");
-    build_blocked_patterns(&config)
+    toml::from_str(&text).expect("hooks-config.toml を parse できる")
 }
 
 /// `command` を止める有効な preset の名前 (Bash と PowerShell のどちらかで止まれば返す)。
@@ -161,6 +165,9 @@ fn package_scripts() -> Vec<String> {
 }
 
 /// `pnpm [-s] <script>` の script 名。`pnpm` で始まらないコマンドは `None`。
+///
+/// `-` で始まらない最初の語を script 名とみなす。値を取るフラグ (`pnpm --filter x build` の `x`) は
+/// 区別しないので、そうした形を [`SUGGESTED`] に足すときはこの関数を直す。
 fn pnpm_script(command: &str) -> Option<&str> {
     let mut words = command.split_whitespace();
     if words.next()? != "pnpm" {
@@ -204,9 +211,13 @@ fn every_message_has_a_row() {
 #[test]
 fn the_suggested_commands_are_written_in_their_message() {
     for name in KNOWN_PRESET_NAMES {
-        for (message, (title, commands)) in messages_of(name).into_iter().zip(rows_of(name)) {
+        for (index, (message, (title, commands))) in messages_of(name).into_iter().zip(rows_of(name)).enumerate() {
             for command in commands {
-                assert!(message.contains(command), "{name} の {title}: 案内文に {command:?} が無い");
+                assert!(
+                    message.contains(command),
+                    "{name} の {} 番目の案内文 ({title}): {command:?} が無い",
+                    index + 1
+                );
             }
         }
     }
@@ -247,10 +258,7 @@ fn a_blocked_or_missing_suggestion_is_caught() {
 /// todo の stale 検知の案内文 (`todo_staleness.rs`) も、本リポジトリの既定ブランチで止められない。
 #[test]
 fn the_todo_staleness_fix_command_passes_the_repository_presets() {
-    let path = repo_root().join(".claude/hooks-config.toml");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{} を読めない: {e}", path.display()));
-    let config: Config = toml::from_str(&text).expect("hooks-config.toml を parse できる");
-    let branch = config
+    let branch = repository_config()
         .pre_tool_validate
         .and_then(|c| c.todo_staleness)
         .and_then(|t| t.default_branch)
