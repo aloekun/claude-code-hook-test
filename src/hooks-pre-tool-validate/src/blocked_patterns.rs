@@ -323,6 +323,66 @@ mod tests {
         );
     }
 
+    /// `blocked_patterns` を持つ config の (パス, 列挙された名前)。本リポジトリの config と、
+    /// `templates/` の `.toml` のうち `[pre_tool_validate] blocked_patterns` を持つものすべて。
+    /// templates はファイル名で選ばず、中身で選ぶ (順位 638: 増えても対象から漏れない)。
+    fn configs_with_blocked_patterns() -> Vec<(std::path::PathBuf, Vec<String>)> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut paths = vec![root.join(".claude/hooks-config.toml")];
+        let templates = std::fs::read_dir(root.join("templates")).expect("templates/ を読めない");
+        let mut template_paths: Vec<std::path::PathBuf> = templates
+            .map(|entry| entry.expect("templates/ の entry を読めない").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "toml"))
+            .collect();
+        template_paths.sort();
+        paths.extend(template_paths);
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let text = std::fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{} を読めない: {e}", path.display()));
+                let value: toml::Value =
+                    toml::from_str(&text).unwrap_or_else(|e| panic!("{} を parse できない: {e}", path.display()));
+                let names = value.get("pre_tool_validate")?.get("blocked_patterns")?.as_array()?;
+                let names = names
+                    .iter()
+                    .map(|n| n.as_str().unwrap_or_else(|| panic!("{}: 文字列でない要素", path.display())).to_string())
+                    .collect();
+                Some((path, names))
+            })
+            .collect()
+    }
+
+    /// **config に書いた preset 名の形の名前は、すべて exe の知っている名前である** (順位 638)。
+    ///
+    /// 順位 635 から、preset 名の形 ([`crate::presets::has_preset_name_shape`]) で exe の知らない
+    /// 名前は読み飛ばす。綴りを間違えた preset 名も同じく読み飛ばされ、その保護は知らせなく
+    /// 外れる (#676 / #679 で config と exe が続けてずれた)。判定は exe と同じ関数で行う。
+    ///
+    /// **検査の限界**: 1 語の名前 (`git` 等) は preset 名の形にならず、カスタム正規表現として
+    /// 扱われる。`git` を `gti` と綴り間違えたような 1 語の誤りは、このテストでは検出できない。
+    #[test]
+    fn every_preset_shaped_name_in_the_configs_is_known() {
+        let configs = configs_with_blocked_patterns();
+        let root_config = configs.iter().any(|(path, _)| path.ends_with(".claude/hooks-config.toml"));
+        assert!(root_config, "本リポジトリの config を読めていない: {configs:?}");
+        assert!(
+            configs.iter().any(|(path, _)| path.components().any(|c| c.as_os_str() == "templates")),
+            "blocked_patterns を持つ template が 1 つも見つからない (列挙が壊れている): {configs:?}"
+        );
+        let unknown: Vec<String> = configs
+            .iter()
+            .flat_map(|(path, names)| {
+                names
+                    .iter()
+                    .filter(|name| crate::presets::has_preset_name_shape(name))
+                    .filter(|name| !crate::presets::KNOWN_PRESET_NAMES.contains(&name.as_str()))
+                    .map(move |name| format!("{}: {name}", path.display()))
+            })
+            .collect();
+        assert!(unknown.is_empty(), "exe の知らない preset 名が config にある (綴りを確かめる): {unknown:?}");
+    }
+
     /// 既定で有効な名前はすべて allowlist の中にある (既定が `custom-block` に落ちない)。
     #[test]
     fn the_default_preset_names_are_all_known() {

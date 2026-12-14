@@ -36,8 +36,8 @@ git コマンドを直接使用すると、バージョン履歴に不整合が�
 | git status | jj status |
 | git log | jj log |
 | git diff | jj diff |
-| git add + commit | jj describe -m "message" && jj new |
-| git push | jj git push |
+| git add + commit | jj describe -m "message" && jj new -m "WIP: <next>" |
+| git push | pnpm push (テスト・レビューを通してから push する) |
 | git fetch | jj git fetch |
 
 詳細は CLAUDE.md の "Version Control" セクションを参照してください。"#;

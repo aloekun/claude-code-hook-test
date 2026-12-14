@@ -57,7 +57,7 @@
 #### 設計決定
 
 - Bash と PowerShell の両方で、コマンドとして起動するパスが `target/` (区切りは `/` と `\` の両方) の下にあれば止める。`cargo` / `cargo nextest` などの引数にパスが出てくるだけの場合は止めない
-- 止めたときの案内文は、cargo / nextest 経由の走らせ方を示す。案内文のコマンドが他の preset に止められないことを確かめる (順位 619 と同じ観点)
+- 止めたときの案内文は、cargo / nextest 経由の走らせ方を示す。案内文のコマンドが他の preset に止められないことは、`src/hooks-pre-tool-validate/src/presets/message_commands_tests.rs` の `SUGGESTED` に行を足して確かめる (足さないと `every_message_has_a_row` が落ちる)
 - 着手時判断: 既定で有効にするか (templates にも入れるか) を決める
 
 - [ ] preset を足し、`KNOWN_PRESET_NAMES` と `.claude/hooks-config.toml` に載せる

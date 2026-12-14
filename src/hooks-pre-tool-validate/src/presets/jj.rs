@@ -16,10 +16,11 @@ const JJ_NEW_MAIN_MSG: &str = r#"**jj new main がブロックされました**
 
 **正しい作業開始コマンド:**
 ```
-pnpm jj-start-change
+jj git fetch
+jj new main@origin -m "WIP: <description>"
 ```
 
-これにより origin/main を fetch してから新しい change を作成します。"#;
+リモートの main を取り込んでから、それをベースに新しい change を作成します。"#;
 
 const JJ_EDIT_MAIN_MSG: &str = r#"**jj edit main がブロックされました**
 
@@ -28,10 +29,11 @@ main ブックマークが指す commit を直接編集することは禁止さ�
 
 **正しい作業開始コマンド:**
 ```
-pnpm jj-start-change
+jj git fetch
+jj new main@origin -m "WIP: <description>"
 ```
 
-これにより origin/main をベースに新しい change を作成します。"#;
+リモートの main を取り込んでから、それをベースに新しい change を作成します。"#;
 
 const JJ_GIT_PUSH_MSG: &str = r#"**jj git push がブロックされました**
 

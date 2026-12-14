@@ -10,6 +10,8 @@ use regex::Regex;
 pub(crate) mod basic;
 pub(crate) mod gh;
 pub(crate) mod jj;
+#[cfg(test)]
+mod message_commands_tests;
 pub(crate) mod safety;
 
 pub(crate) use basic::{preset_cargo_fmt, preset_default, preset_electron, preset_git};
@@ -159,7 +161,7 @@ pub(crate) fn resolve_preset_or_custom(name: &str) -> (String, Vec<BlockedPatter
 /// 代わりに、この形のカスタム正規表現 (例: `rm-rf`) は書けない。記号を含めるか
 /// (`rm\s+-rf`)、ハイフンの無い 1 語にする。1 語の preset 名 (`git` 等) は形で区別できない
 /// ので、1 語の preset を新しく足すと古い exe では正規表現として当たる。
-fn has_preset_name_shape(name: &str) -> bool {
+pub(crate) fn has_preset_name_shape(name: &str) -> bool {
     let mut words = name.split('-');
     let is_word = |w: &str| {
         !w.is_empty()
