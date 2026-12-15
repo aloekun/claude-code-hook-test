@@ -1,6 +1,6 @@
 //! target-exe-block プリセット (opt-in)。
 
-use super::script_runtime::{command_head, program_name};
+use super::script_runtime::{command_head, direct_command_head};
 use crate::blocked_patterns::BlockedPattern;
 use regex::Regex;
 
@@ -39,7 +39,9 @@ pub(crate) const TARGET_EXE_MSG: &str = r#"**`target/` のビルド成果物の�
 /// 実行できる)。相対パス・`./`・絶対パス・引用符付き (`& "...\target\debug\x.exe"`)・前置き
 /// (`env` / `Start-Process` / `bash -c` など) の形を止める。Bash と PowerShell の両方で止める。
 ///
-/// 名前の後ろの境界と引用符の読み方は [`program_name`] が持つ (`wsl-direct-block` と同じ)。
+/// パスの後ろの境界は、`wsl-direct-block` と共有する `program_name` と同じ文字 (空白・行末・`;`・`&`・
+/// `<`・`>`) に引用符を足したもの。シェル文字列の中の起動 (`bash -c 'target/x'`、
+/// `pwsh -Command "& 'C:\...\target\x.exe'"`) は、パスの後ろに外側の閉じの引用符が来るため。
 ///
 /// # 対象にしないもの
 ///
@@ -56,14 +58,36 @@ pub(crate) const TARGET_EXE_MSG: &str = r#"**`target/` のビルド成果物の�
 ///
 /// `-m` の値と heredoc の本文は外さずに照合する (外すのは jj 系の preset だけ、ADR-093 § 2)。本文の
 /// 行頭や `;` の直後に `target/...` と書くと止まる (止めすぎの側で、メッセージで書き方の変更を案内する)。
+///
+/// # 照合を 2 つに分ける理由
+///
+/// [`command_head`] はシェル文字列 (`bash -c '...'`) の開始の引用符を読み飛ばしてもよい作りなので、
+/// そこへ引用符付きのパスの照合を続けると、`bash -c 'cargo test --target-dir target/x'` の文字列全体を
+/// 1 つのパスとして読んで止める (PR #688 のレビュー)。そこで次の 2 つに分ける。
+///
+/// - 引用符の無いパス: シェル文字列の中も含めて見る。パスの後ろの境界に引用符を足す
+///   (`bash -c 'target/debug/x'` の閉じの引用符)
+/// - 引用符付きのパス (空白を含む `& "C:\My Repo\target\x.exe"`): シェル文字列の中へ入らない
+///   [`direct_command_head`] の位置でだけ見る。シェル文字列の中の `& '...'` は、`&` が起動位置になるので
+///   こちらで見る
 pub(crate) fn preset_target_exe() -> Vec<BlockedPattern> {
+    const END: &str = r#"(?:\s|$|[;&<>"'])"#;
     let path_in = |path_char: &str| format!(r"(?i:(?:{path_char}*[\\/])?target[\\/]{path_char}+)");
-    let pattern = format!(r"(?m){}{}", command_head(), program_name(path_in));
-    vec![BlockedPattern {
-        pattern: Regex::new(&pattern).unwrap(),
-        exception: None,
-        message: TARGET_EXE_MSG,
-    }]
+    let unquoted = format!(r#"(?m){}{}{END}"#, command_head(), path_in(r#"[^\s"';&|<>]"#));
+    let quoted = format!(
+        r#"(?m){}(?:"{}"|'{}'){END}"#,
+        direct_command_head(),
+        path_in(r#"[^"\n]"#),
+        path_in(r"[^'\n]")
+    );
+    [unquoted, quoted]
+        .iter()
+        .map(|pattern| BlockedPattern {
+            pattern: Regex::new(pattern).unwrap(),
+            exception: None,
+            message: TARGET_EXE_MSG,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -149,6 +173,32 @@ mod tests {
             "targets/x.exe",
         ] {
             assert!(!blocks(command), "{command}");
+        }
+    }
+
+    /// PR #688 のレビュー: シェル文字列の引数に `target/` が出るだけのコマンドは止めない。
+    /// 引用符の有無と、シェル文字列の中の起動は引き続き止める。
+    #[test]
+    fn allows_target_in_a_shell_string_argument_but_blocks_a_launch_in_it() {
+        for command in [
+            "bash -c 'cargo test --target-dir ./target/x'",
+            "bash -c \"cargo test --target-dir ./target/x\"",
+            "bash -c 'ls ./target/debug'",
+            "sh -c 'ls target/debug/deps'",
+            "pwsh -Command 'Get-ChildItem .\\target\\debug'",
+            "pwsh -Command \"cargo build --target-dir C:\\My Repo\\target\\x\"",
+            "cmd /c dir target\\debug",
+        ] {
+            assert!(!blocks(command), "{command}");
+        }
+        for command in [
+            "bash -c 'target/debug/x'",
+            "bash -c \"target/debug/x\"",
+            "bash -c 'cd /c/repo && ./target/debug/x --list'",
+            "pwsh -Command \"& 'C:\\My Repo\\target\\debug\\x.exe'\"",
+            "cmd /c target\\debug\\x.exe",
+        ] {
+            assert!(blocks(command), "{command}");
         }
     }
 

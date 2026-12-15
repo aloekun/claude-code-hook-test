@@ -144,6 +144,20 @@ pub(crate) fn program_name(name_in: impl Fn(&str) -> String) -> String {
 /// 位置と前置きの読み方は [`preset_script_runtime`] の doc のとおり。`wsl-direct-block` も同じ読み方で
 /// `wsl` を見るので、ここを共有する。
 pub(crate) fn command_head() -> String {
+    command_head_with(true)
+}
+
+/// [`command_head`] から、シェルに渡す文字列 (`bash -c '...'` など) の中へ入る読み方を除いたもの。
+///
+/// `target-exe-block` が、引用符付きのパスを直接の起動位置でだけ照合するために使う。シェル文字列の
+/// 開始の引用符は [`command_head`] が読み飛ばしてもよい作りなので、そこへ引用符付きのパスの照合を
+/// 続けると、シェル文字列全体 (`'cargo test --target-dir target/x'`) を 1 つのパスとして読む (PR #688 の
+/// レビュー)。
+pub(crate) fn direct_command_head() -> String {
+    command_head_with(false)
+}
+
+fn command_head_with(shell_string: bool) -> String {
     const COMMAND_POSITION: &str = r"(?:^|[;&|(\n`])\s*(?:&\s*)?";
     const ENV: &str = r"env(?:\s+(?:(?:-[uC]|--unset|--chdir)\s+\S+|-\S+))*";
     const SUDO: &str = r"sudo(?:\s+(?:(?:-[ugCDhprtTU]|--(?:user|group|host|prompt|chdir|role|type|other-user|close-from|command-timeout))\s+\S+|-\S+))*";
@@ -163,7 +177,11 @@ pub(crate) fn command_head() -> String {
     );
     const SHELL_STRING: &str = r#"(?:[^\s"';&|]*[\\/])?(?:(?:bash|sh|zsh|dash)(?:\.exe)?\s+-[A-Za-z]*c[A-Za-z]*|(?:pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?i:c|command)|cmd(?:\.exe)?\s+/[cCkK])\s+["']?\s*"#;
     const FIND_EXEC: &str = r"(?:[^\s;&|]*[\\/])?find(?:\.exe)?\s+(?:[^;&|\n]*?\s)?-(?:exec|execdir|ok|okdir)\s+";
-    format!(r"{COMMAND_POSITION}{wrappers}(?:(?:{SHELL_STRING}|{FIND_EXEC}){wrappers})?")
+    if shell_string {
+        format!(r"{COMMAND_POSITION}{wrappers}(?:(?:{SHELL_STRING}|{FIND_EXEC}){wrappers})?")
+    } else {
+        format!(r"{COMMAND_POSITION}{wrappers}(?:{FIND_EXEC}{wrappers})?")
+    }
 }
 
 #[cfg(test)]
