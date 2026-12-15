@@ -1,6 +1,8 @@
 //! target-exe-block プリセット (opt-in)。
 
-use super::script_runtime::{command_head, direct_command_head};
+use super::script_runtime::{
+    command_head, direct_command_head, program_end, quoted_program_name, unquoted_program_name,
+};
 use crate::blocked_patterns::BlockedPattern;
 use regex::Regex;
 
@@ -39,9 +41,10 @@ pub(crate) const TARGET_EXE_MSG: &str = r#"**`target/` のビルド成果物の�
 /// 実行できる)。相対パス・`./`・絶対パス・引用符付き (`& "...\target\debug\x.exe"`)・前置き
 /// (`env` / `Start-Process` / `bash -c` など) の形を止める。Bash と PowerShell の両方で止める。
 ///
-/// パスの後ろの境界は、`wsl-direct-block` と共有する `program_name` と同じ文字 (空白・行末・`;`・`&`・
-/// `<`・`>`) に引用符を足したもの。シェル文字列の中の起動 (`bash -c 'target/x'`、
-/// `pwsh -Command "& 'C:\...\target\x.exe'"`) は、パスの後ろに外側の閉じの引用符が来るため。
+/// パスの文字と後ろの境界は、`script-runtime-block` / `wsl-direct-block` と共有する部品
+/// ([`unquoted_program_name`] / [`quoted_program_name`] / [`program_end`]) が持つ。境界にだけ引用符を
+/// 足す。シェル文字列の中の起動 (`bash -c 'target/x'`、`pwsh -Command "& 'C:\...\target\x.exe'"`) は、
+/// パスの後ろに外側の閉じの引用符が来るため。
 ///
 /// # 対象にしないもの
 ///
@@ -71,15 +74,10 @@ pub(crate) const TARGET_EXE_MSG: &str = r#"**`target/` のビルド成果物の�
 ///   [`direct_command_head`] の位置でだけ見る。シェル文字列の中の `& '...'` は、`&` が起動位置になるので
 ///   こちらで見る
 pub(crate) fn preset_target_exe() -> Vec<BlockedPattern> {
-    const END: &str = r#"(?:\s|$|[;&<>"'])"#;
     let path_in = |path_char: &str| format!(r"(?i:(?:{path_char}*[\\/])?target[\\/]{path_char}+)");
-    let unquoted = format!(r#"(?m){}{}{END}"#, command_head(), path_in(r#"[^\s"';&|<>]"#));
-    let quoted = format!(
-        r#"(?m){}(?:"{}"|'{}'){END}"#,
-        direct_command_head(),
-        path_in(r#"[^"\n]"#),
-        path_in(r"[^'\n]")
-    );
+    let end = program_end(r#""'"#);
+    let unquoted = format!("(?m){}{}{end}", command_head(), unquoted_program_name(path_in));
+    let quoted = format!("(?m){}{}{end}", direct_command_head(), quoted_program_name(path_in));
     [unquoted, quoted]
         .iter()
         .map(|pattern| BlockedPattern {
