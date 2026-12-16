@@ -109,7 +109,7 @@
 
 #### 現在地 (2026-12-16)
 
-観測を足した。`run_takt_workflow` は、takt の終わり方 (`exited` / `timeout` / `spawn_failed` / `wait_failed`)・終了コード・シグナル (unix のみ)・経過時間・stderr の末尾 40 行を、今回できた run dir の `merge-pipeline-exit.json` に残す (実装は `src/cli-merge-pipeline/src/feedback/exit_record.rs`)。run dir が無いときは `.claude/feedback-reports/<pr>.takt-exit.json` に残す。stderr は pipe で受けて親の stderr へそのまま流すので、表示は変わらない。
+観測を足した。`run_takt_workflow` は、takt の終わり方 (`exited` / `timeout` / `spawn_failed` / `wait_failed`)・終了コード・シグナル (unix のみ)・経過時間・stderr の末尾 40 行を、今回できた run dir の `merge-pipeline-exit.json` に残す (実装は `src/cli-merge-pipeline/src/feedback/exit_record.rs`)。run dir が無いときは `.claude/feedback-reports/<pr>.takt-exit.json` に残す。stderr は pipe で受けて親の stderr へそのまま流す (takt からは stderr が TTY に見えなくなるので、stderr 側の色付けや進捗の再描画が切り替わることはありうる)。
 
 次は、起動直後に死んだ run が出たら `merge-pipeline-exit.json` を読んで死因を分類する。発火率は 1.4% なので、数十回のマージを待つことになる。
 

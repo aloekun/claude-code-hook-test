@@ -13,8 +13,10 @@
 //!
 //! # stderr の扱い
 //!
-//! takt の stderr は pipe で受け、受けた分をそのまま親の stderr へ流す (表示は inherit のときと
-//! 変わらない)。同時に末尾 [`STDERR_TAIL_LINES`] 行を手元に残す。Windows の `child.kill()` は孫
+//! takt の stderr は pipe で受け、受けたバイト列をそのまま親の stderr へ流す。ただし takt からは
+//! stderr が TTY に見えなくなるので、stderr への色付けや `\r` による進捗の再描画を takt が
+//! 切り替えることはありうる (stdout は inherit のままなので、stdout 側の表示は変わらない)。
+//! 同時に末尾 [`STDERR_TAIL_LINES`] 行を手元に残す。Windows の `child.kill()` は孫
 //! プロセスを殺せず、孫が pipe を開いたまま走り続けることがある (`feedback::run` の Reconciliation
 //! 設計) ので、読み取りの終わりは [`STDERR_DRAIN_WAIT`] だけ待ち、それまでに読めた分を記録する。
 
