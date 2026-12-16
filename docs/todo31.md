@@ -13,6 +13,8 @@
 > 2026-12-11、順位 637 の push で、nextest が `target/debug/deps/cli_stale_branch_scan-*.exe` を起動できず (`os error 5`) 止まった。Windows の「保護の履歴」に記録は無く、原因は未特定。調べる途中で Claude がその exe を直接起動しかけ、ユーザーが止めた。exe が自前のビルドか外から来たものか、ファイルからは区別できないことが問題になった。
 >
 > ユーザーが想定する脅威は、外から取得した exe・エージェントによる実行・依存の汚染の 3 つである。PC そのものの乗っ取りは対象外とした (手元の署名では防げず、PC の外での検証と検出に頼るしかない)。手元での署名は、鍵が PC 上にあり、署名する前の材料もすり替えられるので採らない。`.claude/` の exe に出どころとハッシュを記録する案は、この PC の `.claude/` は手元のビルドだけで、出どころの印は ADR-082 の `.fingerprint` (手元の deploy) と `BUILD_INFO` (nightly) が既に持つため起票しない。
+>
+> 順位 647 (エージェントによる `target/` の exe の直接起動) は 2026-12-14 に完了した。preset `target-exe-block` を足し、本リポジトリの config でだけ有効にした (派生プロジェクトでは `target/` から自分の CLI を動かすのが正規の使い方なので既定にしない)。
 
 ### 順位 646: nightly release の exe に artifact attestation を付け、置く前に検証する
 
@@ -39,33 +41,6 @@
 #### 完了基準
 
 - このリポジトリの release workflow が作った tar でなければ、クラウドの環境の `.claude/` に置かれない。同じリポジトリでも、別の workflow が attestation を付けた tar は置かれない
-
-### 順位 647: `target/` のビルド成果物を、エージェントが直接起動するのを止める
-
-> **動機**: 2026-12-11、nextest が起動できなかったテストバイナリを、Claude が原因を調べるために Bash から直接起動しかけた。`target/` の exe は cargo が作る使い捨ての成果物で、ファイルからは出どころを確かめられない。エージェントがそれを直接起動する正規の理由は無く、テストは cargo / nextest 経由で走らせれば足りる。
->
-> **由来**: `[improvement]`。
->
-> **種類**: Tier 1 — preset の追加。工数 S。
->
-> **参照**: `src/hooks-pre-tool-validate/src/presets/safety/` (`polling_exe.rs` など既存の preset)、`src/hooks-pre-tool-validate/src/presets/mod.rs` (`KNOWN_PRESET_NAMES`)、`.claude/hooks-config.toml`、[ADR-093](adr/adr-093-inert-text-stripping-for-jj-presets.md)
-
-#### 背景
-
-2026-12-11 に確かめた。takt の facet、ADR の手順、`package.json` に、`target/` の exe を Bash から直接起動させるものは無い。CI の workflow は `master-ref/target/release/` の exe を直接起動するが、hook の対象外である。`.claude/*.exe` を直接起動する使い方 (`cli-pr-monitor --monitor-only` など) は対象にしない。
-
-#### 設計決定
-
-- Bash と PowerShell の両方で、コマンドとして起動するパスが `target/` (区切りは `/` と `\` の両方) の下にあれば止める。`cargo` / `cargo nextest` などの引数にパスが出てくるだけの場合は止めない
-- 止めたときの案内文は、cargo / nextest 経由の走らせ方を示す。案内文のコマンドが他の preset に止められないことは、`src/hooks-pre-tool-validate/src/presets/message_commands_tests.rs` の `SUGGESTED` に行を足して確かめる (足さないと `every_message_has_a_row` が落ちる)
-- 着手時判断: 既定で有効にするか (templates にも入れるか) を決める
-
-- [ ] preset を足し、`KNOWN_PRESET_NAMES` と `.claude/hooks-config.toml` に載せる
-- [ ] 止める形 (相対パス・絶対パス・`./`・`&` による PowerShell の起動) と、止めない形 (cargo の引数、`-m` の値や heredoc の本文の中の文字列) をテストで固定する
-
-#### 完了基準
-
-- エージェントが `target/` の exe を Bash / PowerShell から直接起動すると、cargo 経由を案内して止まる
 
 ### 順位 648: Rust の依存の出どころと既知の脆弱性を、CI で検査する
 

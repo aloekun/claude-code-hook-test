@@ -132,11 +132,31 @@ pub(crate) fn preset_script_runtime() -> Vec<BlockedPattern> {
 /// 文字クラスを変えて呼ぶ。境界と文字クラスの決め方は [`preset_script_runtime`] の doc のとおり
 /// (`<` `>` を境界にし、引用符の無いパスの文字には含めない)。`wsl-direct-block` も同じ境界で `wsl` を
 /// 見るので、ここを共有する (#649 / #650 で 2 ファイルへ手で同じ変更を入れ、片方の更新漏れで退行した)。
+///
+/// `target-exe-block` は、引用符の有無で照合する位置を分けるので、部品 ([`unquoted_program_name`] /
+/// [`quoted_program_name`] / [`program_end`]) を直接組み合わせる。
 pub(crate) fn program_name(name_in: impl Fn(&str) -> String) -> String {
-    let unquoted = name_in(r#"[^\s"';&|<>]"#);
-    let double_quoted = format!(r#""{}""#, name_in(r#"[^"\n]"#));
-    let single_quoted = format!("'{}'", name_in(r"[^'\n]"));
-    format!(r"(?:{double_quoted}|{single_quoted}|{unquoted})(?:\s|$|[;&<>])")
+    format!(
+        "(?:{}|{}){}",
+        quoted_program_name(&name_in),
+        unquoted_program_name(&name_in),
+        program_end("")
+    )
+}
+
+/// 引用符の無い名前。パスの文字に引用符と境界の文字 (`<` `>` を含む) を含めない。
+pub(crate) fn unquoted_program_name(name_in: impl Fn(&str) -> String) -> String {
+    name_in(r#"[^\s"';&|<>]"#)
+}
+
+/// `"` 付きか `'` 付きの名前。引用符の中では空白もパスの文字に含める。
+pub(crate) fn quoted_program_name(name_in: impl Fn(&str) -> String) -> String {
+    format!(r#"(?:"{}"|'{}')"#, name_in(r#"[^"\n]"#), name_in(r"[^'\n]"))
+}
+
+/// 名前の後ろの境界 (空白・行末・`;`・`&`・`<`・`>`)。`extra` は境界に足す文字で、文字クラスの中に置く。
+pub(crate) fn program_end(extra: &str) -> String {
+    format!(r"(?:\s|$|[;&<>{extra}])")
 }
 
 /// コマンドの位置から、実行するプログラムの名前の直前までに一致する正規表現 (`(?m)` は呼び手が付ける)。
@@ -144,6 +164,20 @@ pub(crate) fn program_name(name_in: impl Fn(&str) -> String) -> String {
 /// 位置と前置きの読み方は [`preset_script_runtime`] の doc のとおり。`wsl-direct-block` も同じ読み方で
 /// `wsl` を見るので、ここを共有する。
 pub(crate) fn command_head() -> String {
+    command_head_with(true)
+}
+
+/// [`command_head`] から、シェルに渡す文字列 (`bash -c '...'` など) の中へ入る読み方を除いたもの。
+///
+/// `target-exe-block` が、引用符付きのパスを直接の起動位置でだけ照合するために使う。シェル文字列の
+/// 開始の引用符は [`command_head`] が読み飛ばしてもよい作りなので、そこへ引用符付きのパスの照合を
+/// 続けると、シェル文字列全体 (`'cargo test --target-dir target/x'`) を 1 つのパスとして読む (PR #688 の
+/// レビュー)。
+pub(crate) fn direct_command_head() -> String {
+    command_head_with(false)
+}
+
+fn command_head_with(shell_string: bool) -> String {
     const COMMAND_POSITION: &str = r"(?:^|[;&|(\n`])\s*(?:&\s*)?";
     const ENV: &str = r"env(?:\s+(?:(?:-[uC]|--unset|--chdir)\s+\S+|-\S+))*";
     const SUDO: &str = r"sudo(?:\s+(?:(?:-[ugCDhprtTU]|--(?:user|group|host|prompt|chdir|role|type|other-user|close-from|command-timeout))\s+\S+|-\S+))*";
@@ -163,7 +197,11 @@ pub(crate) fn command_head() -> String {
     );
     const SHELL_STRING: &str = r#"(?:[^\s"';&|]*[\\/])?(?:(?:bash|sh|zsh|dash)(?:\.exe)?\s+-[A-Za-z]*c[A-Za-z]*|(?:pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?i:c|command)|cmd(?:\.exe)?\s+/[cCkK])\s+["']?\s*"#;
     const FIND_EXEC: &str = r"(?:[^\s;&|]*[\\/])?find(?:\.exe)?\s+(?:[^;&|\n]*?\s)?-(?:exec|execdir|ok|okdir)\s+";
-    format!(r"{COMMAND_POSITION}{wrappers}(?:(?:{SHELL_STRING}|{FIND_EXEC}){wrappers})?")
+    if shell_string {
+        format!(r"{COMMAND_POSITION}{wrappers}(?:(?:{SHELL_STRING}|{FIND_EXEC}){wrappers})?")
+    } else {
+        format!(r"{COMMAND_POSITION}{wrappers}(?:{FIND_EXEC}{wrappers})?")
+    }
 }
 
 #[cfg(test)]

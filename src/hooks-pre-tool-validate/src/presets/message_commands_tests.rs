@@ -131,6 +131,16 @@ const SUGGESTED: &[(&str, &str, &[&str])] = &[
         "**Volta の shim に複数行の引数を渡すコマンドがブロックされました**",
         &["pnpm create-pr -- --title \"...\" --body-file <path>", "node x.mjs < <path>", "$s | node x.mjs"],
     ),
+    (
+        "target-exe-block",
+        "**`target/` のビルド成果物の直接実行がブロックされました**",
+        &[
+            "cargo test -p <crate>",
+            "cargo test -p <crate> <テスト名>",
+            "cargo nextest run -p <crate>",
+            "pnpm build:all",
+        ],
+    ),
 ];
 
 fn repo_root() -> PathBuf {

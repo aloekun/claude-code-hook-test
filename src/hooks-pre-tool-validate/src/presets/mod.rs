@@ -22,7 +22,7 @@ pub(crate) use jj::{
 pub(crate) use safety::{
     preset_exe_help_block, preset_node_eval_cmd_meta, preset_polling_anti_pattern,
     preset_powershell_destructive_write, preset_script_runtime, preset_secret_detection,
-    preset_variable_write_target, preset_volta_multiline_arg, preset_wsl_direct,
+    preset_target_exe, preset_variable_write_target, preset_volta_multiline_arg, preset_wsl_direct,
 };
 
 /// **telemetry の source tag に出してよい名前の全量。**
@@ -54,6 +54,7 @@ pub(crate) const KNOWN_PRESET_NAMES: &[&str] = &[
     "variable-write-target-block",
     "wsl-direct-block",
     "volta-multiline-arg-block",
+    "target-exe-block",
 ];
 
 /// Windows でだけ有効にする preset。原因が Windows 固有 (Volta の shim が cmd.exe を経由する等) で、
@@ -141,6 +142,7 @@ pub(crate) fn resolve_preset_or_custom(name: &str) -> (String, Vec<BlockedPatter
         "variable-write-target-block" => (name.to_string(), preset_variable_write_target()),
         "wsl-direct-block" => (name.to_string(), preset_wsl_direct()),
         "volta-multiline-arg-block" => (name.to_string(), preset_volta_multiline_arg()),
+        "target-exe-block" => (name.to_string(), preset_target_exe()),
         unknown if has_preset_name_shape(unknown) => {
             eprintln!(
                 "[validate-command] Warning: unknown preset in blocked_patterns: {unknown} (exe が古い可能性があります。pnpm deploy:hooks で更新してください)"
