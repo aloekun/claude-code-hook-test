@@ -5,12 +5,13 @@
 //! [`crate::feedback::run_registry`] が `meta.json` の task label で PR を照合して行う。
 
 use crate::feedback::context::{TAKT_TASK_PREFIX, TAKT_WORKFLOW};
+use crate::feedback::exit_record::{self, ExitRecord, Outcome, StderrTail};
 use crate::feedback::run_registry;
 use crate::feedback::FEEDBACK_DIR;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// takt 実行のデフォルトタイムアウト (20 分)
 ///
@@ -45,50 +46,74 @@ const POLL_INTERVAL_MS: u64 = 500;
 
 /// takt workflow を spawn し、終了まで待つ。
 ///
-/// stdio は inherit (push-runner / pr-monitor と同じパターン)。
-/// timeout 経過時は kill して false を返す。
-pub fn run_takt_workflow(repo_root: &Path, pr_number: u64, timeout_secs: u64) -> bool {
-    let task_label = format!("{}{}", TAKT_TASK_PREFIX, pr_number);
-    let mut child = match Command::new("pnpm")
-        .args(["exec", "takt", "-w", TAKT_WORKFLOW, "-t", &task_label])
-        .current_dir(repo_root)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .spawn()
-    {
-        Ok(c) => c,
+/// stdin / stdout は inherit (push-runner / pr-monitor と同じパターン)。stderr は pipe で受けて
+/// 親の stderr へ流しつつ末尾を残し、終了の仕方と合わせて run dir へ記録する
+/// ([`exit_record`]、順位 468)。timeout 経過時は kill する。
+///
+/// 成否は返した [`ExitRecord::succeeded`] で見る。ここで bool に畳まないのは、判定を I/O から
+/// 切り離してテストの場に置くため (ADR-076 の testability gate)。
+pub(crate) fn run_takt_workflow(repo_root: &Path, pr_number: u64, timeout_secs: u64) -> ExitRecord {
+    let preexisting = exit_record::existing_run_dirs(repo_root, pr_number);
+    let started = Instant::now();
+    let record = match spawn_takt(repo_root, pr_number) {
+        Ok(mut child) => {
+            let stderr_tail = child
+                .stderr
+                .take()
+                .map(|stderr| exit_record::tee_stderr(stderr, std::io::stderr()));
+            let deadline = started + Duration::from_secs(timeout_secs);
+            let record = wait_until(&mut child, pr_number, started, deadline);
+            let tail = stderr_tail.map(StderrTail::finish_default).unwrap_or_default();
+            record.with_stderr_tail(tail)
+        }
         Err(e) => {
             eprintln!(
                 "[merge-pipeline] [feedback] takt (pnpm exec takt) の起動に失敗 (PR #{}): {}",
                 pr_number, e
             );
-            return false;
+            ExitRecord::new(pr_number, Outcome::SpawnFailed, started.elapsed())
+                .with_detail(e.to_string())
         }
     };
+    exit_record::write_exit_record(repo_root, &preexisting, &record);
+    record
+}
 
-    let deadline = std::time::Instant::now() + Duration::from_secs(timeout_secs);
-    let exited_success = loop {
+fn spawn_takt(repo_root: &Path, pr_number: u64) -> std::io::Result<Child> {
+    let task_label = format!("{}{}", TAKT_TASK_PREFIX, pr_number);
+    Command::new("pnpm")
+        .args(["exec", "takt", "-w", TAKT_WORKFLOW, "-t", &task_label])
+        .current_dir(repo_root)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::piped())
+        .spawn()
+}
+
+/// `child` の終了を `deadline` まで待ち、どう終わったかを返す。timeout と状態取得の失敗では kill する。
+fn wait_until(child: &mut Child, pr_number: u64, started: Instant, deadline: Instant) -> ExitRecord {
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break Some(status.success()),
-            Ok(None) if std::time::Instant::now() >= deadline => break None,
+            Ok(Some(status)) => {
+                break ExitRecord::new(pr_number, Outcome::Exited, started.elapsed())
+                    .with_status(status)
+            }
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break ExitRecord::new(pr_number, Outcome::Timeout, started.elapsed());
+            }
             Err(e) => {
                 eprintln!(
                     "[merge-pipeline] [feedback] takt プロセスの状態取得に失敗 (PR #{}): {}",
                     pr_number, e
                 );
-                break None;
+                let _ = child.kill();
+                let _ = child.wait();
+                break ExitRecord::new(pr_number, Outcome::WaitFailed, started.elapsed())
+                    .with_detail(e.to_string());
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(POLL_INTERVAL_MS)),
-        }
-    };
-
-    match exited_success {
-        Some(success) => success,
-        None => {
-            let _ = child.kill();
-            let _ = child.wait();
-            false
         }
     }
 }

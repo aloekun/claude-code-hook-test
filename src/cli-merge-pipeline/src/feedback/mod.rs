@@ -19,6 +19,7 @@
 //! UserPromptSubmit hook が拾う想定。
 
 mod context;
+mod exit_record;
 mod markers;
 mod pr_metadata;
 mod project_dir;
@@ -101,7 +102,8 @@ pub fn run(input: &FeedbackInput) -> Result<PathBuf, String> {
         &prepush_dirs,
     )?;
 
-    let takt_ok = run_takt_workflow(&input.repo_root, input.pr_number, TAKT_TIMEOUT_SECS);
+    let takt_ok =
+        run_takt_workflow(&input.repo_root, input.pr_number, TAKT_TIMEOUT_SECS).succeeded();
     if !takt_ok {
         eprintln!(
             "[merge-pipeline] [feedback] takt が失敗/timeout を返しました — orphan が \
