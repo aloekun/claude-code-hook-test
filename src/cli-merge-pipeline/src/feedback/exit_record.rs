@@ -173,17 +173,62 @@ fn record_path(repo_root: &Path, preexisting_run_dirs: &[PathBuf], pr_number: u6
 
 /// 子プロセスの stderr を `sink` へ流しながら、末尾の行を残す。
 pub(crate) struct StderrTail {
-    lines: Arc<Mutex<VecDeque<String>>>,
+    kept: Arc<Mutex<KeptTail>>,
     done: mpsc::Receiver<()>,
+}
+
+/// 読み取りスレッドと [`StderrTail::finish`] が共有する、残した末尾。
+///
+/// 改行がまだ来ていない行も `partial` に置く。読み取りが終わらないまま待ちが切れたとき、
+/// 最後に出た改行なしの診断 (例: `fatal`) を記録から落とさないため。行が確定したら
+/// `partial` は空に戻すので、`lines` と重複しない。
+#[derive(Default)]
+struct KeptTail {
+    lines: VecDeque<String>,
+    partial: Vec<u8>,
+}
+
+impl KeptTail {
+    fn push(&mut self, byte: u8) {
+        if byte == b'\n' || byte == b'\r' {
+            self.close_line();
+        } else if self.partial.len() < STDERR_LINE_MAX_BYTES {
+            self.partial.push(byte);
+        }
+    }
+
+    fn close_line(&mut self) {
+        if self.partial.is_empty() {
+            return;
+        }
+        let line = String::from_utf8_lossy(&self.partial).into_owned();
+        self.partial.clear();
+        if self.lines.len() == STDERR_TAIL_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+
+    fn snapshot(&self) -> Vec<String> {
+        let mut lines: Vec<String> = self.lines.iter().cloned().collect();
+        if !self.partial.is_empty() {
+            if lines.len() == STDERR_TAIL_LINES {
+                lines.remove(0);
+            }
+            lines.push(String::from_utf8_lossy(&self.partial).into_owned());
+        }
+        lines
+    }
 }
 
 impl StderrTail {
     /// 読み取りが終わるのを最大 `wait` だけ待ち、それまでに残した末尾の行を返す。
+    /// 改行がまだ来ていない行も含める。
     pub(crate) fn finish(self, wait: Duration) -> Vec<String> {
         let _ = self.done.recv_timeout(wait);
-        self.lines
+        self.kept
             .lock()
-            .map(|lines| lines.iter().cloned().collect())
+            .map(|kept| kept.snapshot())
             .unwrap_or_default()
     }
 
@@ -198,23 +243,18 @@ pub(crate) fn tee_stderr(
     source: impl Read + Send + 'static,
     sink: impl Write + Send + 'static,
 ) -> StderrTail {
-    let lines = Arc::new(Mutex::new(VecDeque::with_capacity(STDERR_TAIL_LINES)));
+    let kept = Arc::new(Mutex::new(KeptTail::default()));
     let (done_tx, done) = mpsc::channel();
-    let kept = Arc::clone(&lines);
+    let shared = Arc::clone(&kept);
     std::thread::spawn(move || {
-        copy_keeping_tail(source, sink, &kept);
+        copy_keeping_tail(source, sink, &shared);
         let _ = done_tx.send(());
     });
-    StderrTail { lines, done }
+    StderrTail { kept, done }
 }
 
-fn copy_keeping_tail(
-    mut source: impl Read,
-    mut sink: impl Write,
-    kept: &Mutex<VecDeque<String>>,
-) {
+fn copy_keeping_tail(mut source: impl Read, mut sink: impl Write, kept: &Mutex<KeptTail>) {
     let mut chunk = [0u8; 4096];
-    let mut current: Vec<u8> = Vec::new();
     loop {
         let read = match source.read(&mut chunk) {
             Ok(0) | Err(_) => break,
@@ -222,28 +262,12 @@ fn copy_keeping_tail(
         };
         let _ = sink.write_all(&chunk[..read]);
         let _ = sink.flush();
-        for &byte in &chunk[..read] {
-            if byte == b'\n' || byte == b'\r' {
-                push_line(kept, &mut current);
-            } else if current.len() < STDERR_LINE_MAX_BYTES {
-                current.push(byte);
-            }
+        if let Ok(mut kept) = kept.lock() {
+            chunk[..read].iter().for_each(|&byte| kept.push(byte));
         }
     }
-    push_line(kept, &mut current);
-}
-
-fn push_line(kept: &Mutex<VecDeque<String>>, current: &mut Vec<u8>) {
-    if current.is_empty() {
-        return;
-    }
-    let line = String::from_utf8_lossy(current).into_owned();
-    current.clear();
-    if let Ok(mut lines) = kept.lock() {
-        if lines.len() == STDERR_TAIL_LINES {
-            lines.pop_front();
-        }
-        lines.push_back(line);
+    if let Ok(mut kept) = kept.lock() {
+        kept.close_line();
     }
 }
 
@@ -445,27 +469,56 @@ mod tests {
     /// それまでに読めた行を返す。
     #[test]
     fn returns_what_was_read_when_the_pipe_stays_open() {
+        let lines = finish_while_the_pipe_stays_open(b"started\n");
+        assert_eq!(lines, vec!["started".to_string()]);
+    }
+
+    /// pipe が開いたまま待ちが切れたときも、改行がまだ来ていない最後の行を記録に含める。
+    #[test]
+    fn keeps_an_unterminated_last_line_when_the_pipe_stays_open() {
+        let lines = finish_while_the_pipe_stays_open(b"started\nfatal");
+        assert_eq!(lines, vec!["started".to_string(), "fatal".to_string()]);
+    }
+
+    /// 改行前の行を足しても、残すのは末尾 [`STDERR_TAIL_LINES`] 行までにする。
+    #[test]
+    fn an_unterminated_last_line_still_respects_the_tail_limit() {
+        let payload: String = (0..STDERR_TAIL_LINES)
+            .map(|i| format!("line {i}\n"))
+            .chain(std::iter::once("fatal".to_string()))
+            .collect();
+        let lines = finish_while_the_pipe_stays_open(payload.leak().as_bytes());
+        assert_eq!(lines.len(), STDERR_TAIL_LINES);
+        assert_eq!(lines.first().map(String::as_str), Some("line 1"));
+        assert_eq!(lines.last().map(String::as_str), Some("fatal"));
+    }
+
+    /// `payload` を 1 回だけ返し、その後は読み取りが終わらない source で `finish` する。
+    fn finish_while_the_pipe_stays_open(payload: &'static [u8]) -> Vec<String> {
         struct NeverEnds {
-            sent: bool,
+            payload: Option<&'static [u8]>,
         }
         impl Read for NeverEnds {
             fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-                if self.sent {
+                let Some(payload) = self.payload.take() else {
                     std::thread::sleep(Duration::from_secs(60));
                     return Ok(0);
-                }
-                self.sent = true;
-                let line = b"started\n";
-                buf[..line.len()].copy_from_slice(line);
-                Ok(line.len())
+                };
+                buf[..payload.len()].copy_from_slice(payload);
+                Ok(payload.len())
             }
         }
 
-        let tail = tee_stderr(NeverEnds { sent: false }, std::io::sink());
+        let tail = tee_stderr(
+            NeverEnds {
+                payload: Some(payload),
+            },
+            std::io::sink(),
+        );
         std::thread::sleep(Duration::from_millis(200));
         let started = std::time::Instant::now();
         let lines = tail.finish(Duration::from_millis(300));
         assert!(started.elapsed() < Duration::from_secs(5));
-        assert_eq!(lines, vec!["started".to_string()]);
+        lines
     }
 }
