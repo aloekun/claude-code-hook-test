@@ -15,6 +15,8 @@
 > ユーザーが想定する脅威は、外から取得した exe・エージェントによる実行・依存の汚染の 3 つである。PC そのものの乗っ取りは対象外とした (手元の署名では防げず、PC の外での検証と検出に頼るしかない)。手元での署名は、鍵が PC 上にあり、署名する前の材料もすり替えられるので採らない。`.claude/` の exe に出どころとハッシュを記録する案は、この PC の `.claude/` は手元のビルドだけで、出どころの印は ADR-082 の `.fingerprint` (手元の deploy) と `BUILD_INFO` (nightly) が既に持つため起票しない。
 >
 > 順位 647 (エージェントによる `target/` の exe の直接起動) は 2026-12-14 に完了した。preset `target-exe-block` を足し、本リポジトリの config でだけ有効にした (派生プロジェクトでは `target/` から自分の CLI を動かすのが正規の使い方なので既定にしない)。
+>
+> 順位 648 (依存の出どころと既知の脆弱性の検査) は 2026-12-18 に完了した。CI に `deps` job を足し、Rust は cargo-deny の sources と advisories (`deny.toml`)、npm は lockfile の resolution と `.npmrc` の検査 (`scripts/check-npm-sources.mjs`) と `pnpm audit` で見る。npm 側は着手時判断で同じ PR に含めた。着手時に出ていた advisory (Rust 11 件、npm 97 件) は依存の更新で解消し、npm の katex (low) の 1 件だけを理由付きで ignore した (`pnpm-workspace.yaml`)。
 
 ### 順位 646: nightly release の exe に artifact attestation を付け、置く前に検証する
 
@@ -42,26 +44,28 @@
 
 - このリポジトリの release workflow が作った tar でなければ、クラウドの環境の `.claude/` に置かれない。同じリポジトリでも、別の workflow が attestation を付けた tar は置かれない
 
-### 順位 648: Rust の依存の出どころと既知の脆弱性を、CI で検査する
+---
 
-> **動機**: `build.rs` や proc macro はビルドの時に任意のコードを実行できるので、依存が汚れていればビルドした exe の出どころを保証しても意味が無い。本リポジトリには依存の検査が無い (`deny.toml` も、CI の audit も無い)。2026-12-11 時点の `Cargo.lock` は 216 パッケージで、workspace 内の path 依存を除いてすべて crates.io から来ている。
+## push gate の PR サイズ検査 (2026-12-18)
+
+### 順位 649: PR サイズの検査で、lockfile の差分を数えない
+
+> **動機**: 2026-12-18、順位 648 の push が `pr_size_check` で止まった (2408 行、block_threshold 1500)。うち約 2100 行は依存の更新で出た `Cargo.lock` (786 行) と `pnpm-lock.yaml` (1319 行) の差分で、手で書いた変更は約 300 行だった。lockfile の差分は依存を更新すれば機械的に出るもので、レビューの負担を表さない。PR を分けても依存を更新する側の PR が単独で上限を超えるので、分割では解けない。今は `PR_SIZE_CHECK_OVERRIDE=1` で検査ごと外すしかなく、手で書いた変更の大きさも見なくなる。
 >
 > **由来**: `[improvement]`。
 >
-> **種類**: Tier 2 — CI の検査の追加。工数 S-M。
+> **種類**: Tier 2 — push gate の検査の調整。工数 S。
 >
-> **参照**: `Cargo.lock`、`.github/workflows/ci.yml`、[ADR-065](adr/adr-065-ci-matrix-cross-os-regression.md)
+> **参照**: `src/cli-push-runner/src/stages/pr_size_check.rs` (`run_pr_size_check` が `jj diff --stat` の合計行を数える)、`push-runner-config.toml` の `[pr_size_check]`
 
 #### 設計決定
 
-- `cargo-deny` を使う。検査は `sources` (crates.io 以外の registry と git 依存を拒否) と `advisories` (RustSec の既知の脆弱性) から始める。`licenses` と `bans` は範囲外
-- 実行場所は CI とする。push gate に入れると、advisory の DB を取りに行くぶん push が遅くなる (ADR-092 の CI 時間の SLI も見る)
-- 着手時判断: npm 側の依存 (`pnpm-lock.yaml`) の検査を同じタスクで扱うか、別に起票するかを決める
+- `Cargo.lock` と `pnpm-lock.yaml` の差分を合計から除く。除いた行数はログに出す (何を数えなかったかを見えるようにする)
+- 着手時判断: 除くファイルを固定の一覧にするか、`[pr_size_check]` の設定で列挙するか。派生プロジェクトの lockfile (`package-lock.json` など) も扱うかで決める
 
-- [ ] `deny.toml` を置き、CI に job を足す
-- [ ] git 依存を足すと検査が落ちることを確かめる
-- [ ] 既存の advisory が出たら、個別に対処するか理由を付けて ignore する
+- [ ] lockfile の差分を除いて数える
+- [ ] lockfile だけが大きい差分で止まらず、手で書いた変更が大きい差分では今までどおり止まることをテストで固定する
 
 #### 完了基準
 
-- crates.io 以外から来る依存と、既知の脆弱性を持つ依存が、CI で検出される
+- 依存の更新で lockfile の差分が大きくなっても、手で書いた変更が上限内なら `PR_SIZE_CHECK_OVERRIDE=1` なしで push できる
