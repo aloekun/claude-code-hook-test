@@ -16,7 +16,7 @@
 >
 > 順位 647 (エージェントによる `target/` の exe の直接起動) は 2026-12-14 に完了した。preset `target-exe-block` を足し、本リポジトリの config でだけ有効にした (派生プロジェクトでは `target/` から自分の CLI を動かすのが正規の使い方なので既定にしない)。
 >
-> 順位 648 (依存の出どころと既知の脆弱性の検査) は 2026-12-18 に完了した。CI に `deps` job を足し、Rust は cargo-deny の sources と advisories (`deny.toml`)、npm は lockfile の resolution と `.npmrc` の検査 (`scripts/check-npm-sources.mjs`) と `pnpm audit` で見る。npm 側は着手時判断で同じ PR に含めた。着手時に出ていた advisory (Rust 11 件、npm 97 件) は依存の更新で解消し、npm の katex (low) の 1 件だけを理由付きで ignore した (`pnpm-workspace.yaml`)。
+> 順位 648 (依存の出どころと既知の脆弱性の検査) は 2026-12-18 に完了した。CI に `deps` job を足し、Rust は cargo-deny の sources と advisories (`deny.toml`)、npm は lockfile の resolution と `.npmrc` の検査 (`scripts/check-npm-sources.mjs`) と `pnpm audit` で見る。npm 側は着手時判断で同じ PR に含めた。着手時に出ていた advisory (Rust 11 件、npm 97 件) は依存の更新で解消し、npm の katex (low) の 1 件だけを理由付きで ignore した (`pnpm-workspace.yaml`)。`vite` は vitest の peer 依存として自動で入っていたが、`pnpm update` では advisory の範囲 (8.3.0) から上がらなかったので、直接の devDependency として 8.4.4 に固定した。vitest を上げるときは、vite も peer の範囲に合わせて揃える。
 
 ### 順位 646: nightly release の exe に artifact attestation を付け、置く前に検証する
 
