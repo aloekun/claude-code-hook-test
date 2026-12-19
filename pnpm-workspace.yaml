@@ -1,0 +1,12 @@
+# pnpm の設定 (pnpm 11 は package.json の "pnpm" フィールドでなく、このファイルから読む)。
+# workspace の packages は持たない。ルートの package.json だけが対象。
+
+# CI の deps job が `pnpm audit` で既知の脆弱性を検査する (順位 648)。
+# 例外は 1 件ずつ、理由と見直す条件を添えて書く。
+auditConfig:
+  ignoreGhsas:
+    # katex (low): 既にプロトタイプ汚染がある環境で trust の制限を迂回できる。
+    # markdownlint-cli2 > markdownlint > micromark-extension-math が 0.16 系を要求していて、
+    # 修正版 (0.18.2 以上) へは範囲外。手元の markdown を lint するときにしか読み込まれず、
+    # 入力はリポジトリ内の文書だけ。markdownlint が 0.18 系を許すようになったら外す。
+    - GHSA-238p-pmpm-9mq7
