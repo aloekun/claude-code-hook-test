@@ -2,17 +2,22 @@
 //
 // 動機: install script は install の時に任意のコードを実行できるので、依存の出どころが崩れると
 // それだけで手元と CI の環境に任意のコードが入る。Rust 側は cargo-deny の sources が
-// crates.io 以外を拒否する (deny.toml)。pnpm には同じ検査が無いので、lockfile と .npmrc を読む。
+// crates.io 以外を拒否する (deny.toml)。pnpm には同じ検査が無いので、lockfile と設定ファイルを読む。
 //
 //   - pnpm-lock.yaml の packages の resolution が `{integrity: ...}` だけであること。registry 以外
 //     (git / tarball の URL / ローカルの directory や file) から来た依存は、resolution に
 //     `type` や `tarball` や `directory` が付くか、integrity が無い形になる
-//   - .npmrc が registry を差し替えていないこと。lockfile は registry の URL を残さないので、
-//     差し替えられると integrity だけの resolution でも別の registry から取ってくる
+//   - pnpm-lock.yaml の importers に `link:` の依存が無いこと。`link:` (と、lockfile で `link:` に
+//     なる `workspace:`) はローカルのディレクトリをそのまま繋ぎ、packages には現れない。本リポジトリは
+//     workspace の packages を持たないので、正当な `link:` は無い
+//   - .npmrc と pnpm-workspace.yaml が registry を差し替えていないこと。lockfile は registry の URL を
+//     残さないので、差し替えられると integrity だけの resolution でも別の registry から取ってくる。
+//     .npmrc は `registry=` と `@scope:registry=`、pnpm-workspace.yaml は `registry` と `registries` を見る。
+//     環境変数とユーザー単位の設定はリポジトリの外なので対象外
 //
 // 既知の脆弱性は `pnpm audit` が見る (CI の deps job)。
 //
-// 使い方: node scripts/check-npm-sources.mjs [lockfile] [.npmrc]
+// 使い方: node scripts/check-npm-sources.mjs [lockfile] [.npmrc] [pnpm-workspace.yaml]
 //
 // 判定は export した関数が持ち、`check-npm-sources.test.mjs` が固定する。ファイルの読み取りと
 // 結果の出力は main だけが行う。
@@ -26,9 +31,14 @@ const yaml = createRequire(import.meta.url)("js-yaml");
 
 const DEFAULT_REGISTRY = "https://registry.npmjs.org/";
 
+const IMPORTER_DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "optionalDependencies"];
+
 /**
- * lockfile の packages のうち、resolution が `{integrity: ...}` だけでないものを
- * `<package>: <resolution の JSON>` の形で返す。
+ * lockfile のうち registry から来ていない依存を返す。
+ *
+ * - packages: resolution が `{integrity: ...}` だけでないものを `<package>: <resolution の JSON>` の形で
+ * - importers: version が `link:` の依存を `<importer> > <依存>: <version>` の形で
+ *
  * packages が 1 件も無い lockfile は読み違いとみなして例外にする (空のまま通すと、
  * 何も検査していないのに OK になる)。
  */
@@ -38,9 +48,20 @@ export function findNonRegistryPackages(lockText) {
   if (!packages || typeof packages !== "object" || Object.keys(packages).length === 0) {
     throw new Error("lockfile に packages がありません。lockfile の形が変わった可能性があります");
   }
-  return Object.entries(packages)
+  const fromPackages = Object.entries(packages)
     .filter(([, entry]) => !isRegistryResolution(entry?.resolution))
     .map(([name, entry]) => `${name}: ${JSON.stringify(entry?.resolution ?? null)}`);
+  return [...fromPackages, ...findLinkedImporterDependencies(lock.importers)];
+}
+
+function findLinkedImporterDependencies(importers) {
+  return Object.entries(importers ?? {}).flatMap(([importer, entry]) =>
+    IMPORTER_DEPENDENCY_FIELDS.flatMap((field) =>
+      Object.entries(entry?.[field] ?? {})
+        .filter(([, dep]) => String(dep?.version ?? "").startsWith("link:"))
+        .map(([name, dep]) => `${importer} > ${name}: ${dep.version}`),
+    ),
+  );
 }
 
 function isRegistryResolution(resolution) {
@@ -66,17 +87,41 @@ export function findRegistryOverrides(npmrcText) {
     });
 }
 
+/**
+ * pnpm-workspace.yaml のうち、registry を npmjs 以外へ向ける設定を返す。
+ * 最上位の `registry` と、`registries` の各キー (`default` と scope) を見る。
+ */
+export function findWorkspaceRegistryOverrides(workspaceText) {
+  const workspace = yaml.load(workspaceText) ?? {};
+  const settings = [
+    ...(workspace.registry === undefined ? [] : [["registry", workspace.registry]]),
+    ...Object.entries(workspace.registries ?? {}).map(([key, url]) => [`registries.${key}`, url]),
+  ];
+  return settings
+    .filter(([, url]) => normalizeRegistry(String(url ?? "")) !== DEFAULT_REGISTRY)
+    .map(([key, url]) => `${key}: ${url}`);
+}
+
 function normalizeRegistry(value) {
   const url = value.trim().replace(/^["']|["']$/g, "");
   return url.endsWith("/") ? url : `${url}/`;
 }
 
+function readIfExists(path) {
+  return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+}
+
 function main(argv) {
-  const [lockPath = "pnpm-lock.yaml", npmrcPath = ".npmrc"] = argv;
+  const [lockPath = "pnpm-lock.yaml", npmrcPath = ".npmrc", workspacePath = "pnpm-workspace.yaml"] = argv;
+  const npmrc = readIfExists(npmrcPath);
+  const workspace = readIfExists(workspacePath);
   const problems = [
     ...findNonRegistryPackages(readFileSync(lockPath, "utf8")).map((p) => `registry 以外から来た依存: ${p}`),
-    ...(existsSync(npmrcPath) ? findRegistryOverrides(readFileSync(npmrcPath, "utf8")) : []).map(
+    ...(npmrc === undefined ? [] : findRegistryOverrides(npmrc)).map(
       (line) => `${npmrcPath} が registry を差し替えています: ${line}`,
+    ),
+    ...(workspace === undefined ? [] : findWorkspaceRegistryOverrides(workspace)).map(
+      (setting) => `${workspacePath} が registry を差し替えています: ${setting}`,
     ),
   ];
   if (problems.length > 0) {

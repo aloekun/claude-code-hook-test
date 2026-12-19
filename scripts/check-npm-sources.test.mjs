@@ -1,13 +1,14 @@
 /**
  * `scripts/check-npm-sources.mjs` (順位 648) のテスト。
  *
- * lockfile の resolution の形と .npmrc の registry の行を、合成した入力で固定する。
+ * lockfile の resolution と importers の `link:`、.npmrc と pnpm-workspace.yaml の registry 設定を、
+ * 合成した入力で固定する。
  * resolution の形は pnpm lockfile v9 が registry 以外の依存に書くもの (git / tarball / directory) に合わせた。
  */
 
 import { describe, expect, it } from "vitest";
 
-import { findNonRegistryPackages, findRegistryOverrides } from "./check-npm-sources.mjs";
+import { findNonRegistryPackages, findRegistryOverrides, findWorkspaceRegistryOverrides } from "./check-npm-sources.mjs";
 
 function lockfile(...entries) {
   return ["lockfileVersion: '9.0'", "", "packages:", "", ...entries].join("\n");
@@ -54,6 +55,32 @@ describe("findNonRegistryPackages", () => {
     expect(findNonRegistryPackages(lockfile("  bare@1.0.0:", "    hasBin: true", ""))).toHaveLength(1);
   });
 
+  it("reports a link: dependency of an importer, which never appears in packages", () => {
+    const lock = [
+      "lockfileVersion: '9.0'",
+      "",
+      "importers:",
+      "",
+      "  .:",
+      "    devDependencies:",
+      "      js-yaml:",
+      "        specifier: ^5.6.0",
+      "        version: 5.6.0",
+      "      local:",
+      "        specifier: link:../outside",
+      "        version: link:../outside",
+      "    optionalDependencies:",
+      "      sibling:",
+      "        specifier: workspace:*",
+      "        version: link:packages/sibling",
+      "",
+      "packages:",
+      "",
+      ...REGISTRY_ENTRY,
+    ].join("\n");
+    expect(findNonRegistryPackages(lock)).toEqual([". > local: link:../outside", ". > sibling: link:packages/sibling"]);
+  });
+
   it("throws on a lockfile without packages instead of passing it", () => {
     expect(() => findNonRegistryPackages("lockfileVersion: '9.0'\n")).toThrow(/packages/);
     expect(() => findNonRegistryPackages("lockfileVersion: '9.0'\npackages: {}\n")).toThrow(/packages/);
@@ -77,5 +104,33 @@ describe("findRegistryOverrides", () => {
     expect(
       findRegistryOverrides("registry=https://evil.example/\r\n@acme:registry=https://npm.acme.example/\n"),
     ).toEqual(["registry=https://evil.example/", "@acme:registry=https://npm.acme.example/"]);
+  });
+});
+
+describe("findWorkspaceRegistryOverrides", () => {
+  it("accepts a workspace file without registry settings and the npmjs registry", () => {
+    expect(findWorkspaceRegistryOverrides("auditConfig:\n  ignoreGhsas: []\n")).toEqual([]);
+    expect(
+      findWorkspaceRegistryOverrides(
+        "registry: https://registry.npmjs.org\nregistries:\n  default: https://registry.npmjs.org/\n",
+      ),
+    ).toEqual([]);
+  });
+
+  it("reports a replaced top-level registry, default registry and scoped registry", () => {
+    expect(
+      findWorkspaceRegistryOverrides(
+        [
+          "registry: https://evil.example/",
+          "registries:",
+          "  default: https://mirror.example/",
+          "  '@acme': https://npm.acme.example/",
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "registry: https://evil.example/",
+      "registries.default: https://mirror.example/",
+      "registries.@acme: https://npm.acme.example/",
+    ]);
   });
 });

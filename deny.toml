@@ -15,6 +15,8 @@ all-features = true
 # 例外は 1 件ずつ、理由と見直す条件を添えて書く。
 ignore = []
 yanked = "deny"
+# 既定 ("workspace") は workspace の直接依存のメンテ停止しか見ない。推移依存も対象にする。
+unmaintained = "all"
 
 [sources]
 unknown-registry = "deny"
