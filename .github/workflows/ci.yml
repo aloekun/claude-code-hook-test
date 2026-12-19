@@ -293,6 +293,60 @@ jobs:
           set -euo pipefail
           node scripts/check-os-specific-tests.mjs test-lists/test-list-Linux.txt test-lists/test-list-Windows.txt
 
+  # 依存の出どころと既知の脆弱性を検査する (順位 648)。build.rs / proc macro / npm の install script は
+  # ビルドや install の時に任意のコードを実行できるので、依存が汚れていれば exe の出どころを保証しても
+  # 意味が無い。Rust は cargo-deny (deny.toml)、npm は lockfile の検査と pnpm audit で見る。
+  #
+  # - **ubuntu だけで回す**: lockfile と advisory DB の照合で、OS による差が無い。
+  # - **push gate ではなく CI に置く**: advisory DB を取りに行くぶん push が遅くなる (ADR-092)。
+  # - **advisory は PR と無関係に増える**: DB に新しい advisory が載ると、依存を触っていない PR でも
+  #   赤くなる。それが狙いで、出たら依存を上げるか、deny.toml / pnpm-workspace.yaml に理由を付けて
+  #   ignore する。
+  # - **npm の install は `--ignore-scripts`**: sources を確かめる前に依存の install script を走らせない。
+  #   検査に要るのは js-yaml の読み込みだけ。
+  deps:
+    name: deps
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # 版は手元と揃える (ADR-051)。上げるときは手元の `cargo install cargo-deny --version` も揃える。
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+
+      - name: Check Rust dependency sources and advisories
+        shell: bash
+        run: cargo deny --locked check advisories sources
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies without running their scripts
+        shell: bash
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Check npm dependency sources
+        shell: bash
+        run: node scripts/check-npm-sources.mjs
+
+      - name: Check npm dependency advisories
+        shell: bash
+        run: pnpm audit
+
   node:
     name: node (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

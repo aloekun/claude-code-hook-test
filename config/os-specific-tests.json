@@ -10,6 +10,10 @@
       "reason": "シンボリックリンクを作る。Windows ではリンクの作成に権限が要る"
     },
     {
+      "test": "cli_merge_pipeline (src/main.rs) feedback::exit_record::tests::keeps_the_signal_of_a_killed_process",
+      "reason": "シグナルで終わった ExitStatus を Unix 専用の ExitStatusExt::from_raw で作る。Windows にはシグナルによる終了が無い"
+    },
+    {
       "test": "cli_pr_monitor (src/main.rs) prepare_pr_body::tests::cleanup_removes_a_dangling_symlink_itself",
       "reason": "シンボリックリンクを作る。Windows ではリンクの作成に権限が要る"
     },
