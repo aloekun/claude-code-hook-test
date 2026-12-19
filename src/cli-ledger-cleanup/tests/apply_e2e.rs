@@ -59,6 +59,9 @@ const DETAIL: &str = "# TODO\n\n---\n\n\
 
 /// 詳細エントリを置くファイルの、fixture の root からの相対パス。
 /// 順位 table のファイル列 (`todo10.md`) と同じ名前を docs の下に置く。
+///
+/// `docs/` と結合済みのリテラルで書かないのは、custom lint `no-ephemeral-todo-reference`
+/// が実在の台帳ファイルへの参照と見分けられずに警告するため (fixture の名前であって参照ではない)。
 fn detail_path() -> String {
     format!("docs/{}", "todo10.md")
 }
@@ -129,6 +132,14 @@ impl Fixture {
         ]);
         run.before = before;
         run
+    }
+}
+
+/// テストが終わったら fixture を消す。失敗したテストの fixture も消えるが、
+/// 調べるのに要る内容 (exit コード・出力・差分) は assert のメッセージに出している。
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
     }
 }
 
