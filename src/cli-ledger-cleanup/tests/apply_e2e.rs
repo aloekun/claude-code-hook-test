@@ -192,7 +192,12 @@ fn run_exe(args: &[&str]) -> Run {
 }
 
 /// 止まるべき場面の共通の確認: 期待した exit コードで終わり、どのファイルも書き換えていない。
-fn assert_stopped_without_writing(fixture: &Fixture, run: &Run, expected: i32) {
+///
+/// **止めた理由 (`reason`) まで確かめる。** exit コードは同じでも、止まった理由が狙いと
+/// 違うことがある。たとえば Linux では `..\x.md` も `C:x.md` も実在しないファイル名なので、
+/// ファイル列の検証を外しても「詳細エントリのファイルを読めない」で同じ exit 5 になる
+/// (CodeRabbit #691)。
+fn assert_stopped_without_writing(fixture: &Fixture, run: &Run, expected: i32, reason: &str) {
     assert_eq!(
         run.code, expected,
         "stdout:\n{}\nstderr:\n{}",
@@ -201,6 +206,11 @@ fn assert_stopped_without_writing(fixture: &Fixture, run: &Run, expected: i32) {
     assert!(
         run.stderr.contains("[LEDGER_CLEANUP_BLOCK]"),
         "止めた理由が出ていない:\n{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains(reason),
+        "狙いと違う理由で止まっている (期待: {reason:?}):\n{}",
         run.stderr
     );
     assert!(!run.before.is_empty(), "起動前のスナップショットが無い");
@@ -213,6 +223,9 @@ fn assert_stopped_without_writing(fixture: &Fixture, run: &Run, expected: i32) {
 
 /// 手動実測 1: 宣言どおりに変更されていれば、台帳・順位 table・詳細エントリの 3 か所から
 /// その順位だけが消え、ほかの順位と棚卸し履歴は残る。
+///
+/// 3 ファイルとも中身を完全一致で比べる。部分文字列の有無だけでは、同じファイルの中で
+/// ほかの順位・本文・区切り線まで消しすぎても通ってしまう (CodeRabbit #691)。
 #[test]
 fn a_completed_rank_is_removed_from_all_three_places_and_nothing_else() {
     let fixture = Fixture::new("complete");
@@ -227,19 +240,17 @@ fn a_completed_rank_is_removed_from_all_three_places_and_nothing_else() {
         run.stdout
     );
 
-    let ledger = fixture.read("docs/claude-code-web-tasks.md");
-    assert!(!ledger.contains("| 203 | T2 |"), "タスク表に残っている:\n{ledger}");
-    assert!(ledger.contains("| 240 | T2 |"), "ほかの順位まで消えている:\n{ledger}");
-    assert!(
-        ledger.contains("| 203 | 採用タスク | 宣言を修正 |"),
-        "棚卸し履歴まで消えている:\n{ledger}"
+    let ledger_row = "| 203 | T2 | ✅ | x | `src/a.rs` + `docs/b.md` | XS | - |  |\n";
+    let summary_row = "| 203 | Tier 2 | **タイトル A** | todo10.md | XS | なし |\n";
+    assert!(LEDGER.contains(ledger_row) && SUMMARY.contains(summary_row), "fixture と期待値がずれている");
+    assert_eq!(fixture.read("docs/claude-code-web-tasks.md"), LEDGER.replace(ledger_row, ""));
+    assert_eq!(fixture.read("docs/todo-summary.md"), SUMMARY.replace(summary_row, ""));
+    assert_eq!(
+        fixture.read(&detail_path()),
+        "# TODO\n\n---\n\n\
+         ### 順位 240: タイトル B\n\n> 動機 B\n\n---\n\n\
+         ### 順位 250: タイトル C\n\n> 動機 C\n"
     );
-    let summary = fixture.read("docs/todo-summary.md");
-    assert!(!summary.contains("タイトル A"), "順位 table に残っている:\n{summary}");
-    assert!(summary.contains("タイトル B"), "{summary}");
-    let detail = fixture.read(&detail_path());
-    assert!(!detail.contains("順位 203"), "詳細エントリが残っている:\n{detail}");
-    assert!(detail.contains("### 順位 240: タイトル B"), "{detail}");
 
     let after = fixture.snapshot();
     let changed: Vec<String> = before
@@ -276,7 +287,7 @@ fn a_rank_listed_in_a_later_summary_part_is_removed_there() {
 fn an_incomplete_rank_leaves_every_file_untouched() {
     let fixture = Fixture::new("incomplete");
     let run = fixture.apply("203", "src/a.rs\n");
-    assert_stopped_without_writing(&fixture, &run, EXIT_INCOMPLETE);
+    assert_stopped_without_writing(&fixture, &run, EXIT_INCOMPLETE, "1 件が未変更です");
     assert!(run.stderr.contains("docs/b.md"), "足りない成果物が出ていない:\n{}", run.stderr);
 }
 
@@ -285,7 +296,7 @@ fn an_incomplete_rank_leaves_every_file_untouched() {
 fn an_empty_change_list_leaves_every_file_untouched() {
     let fixture = Fixture::new("no-change");
     let run = fixture.apply("203", "");
-    assert_stopped_without_writing(&fixture, &run, EXIT_INCOMPLETE);
+    assert_stopped_without_writing(&fixture, &run, EXIT_INCOMPLETE, "2 件が未変更です");
 }
 
 /// 対象ファイル列を解釈できない順位は、`--apply` でも何も消さない。
@@ -293,7 +304,7 @@ fn an_empty_change_list_leaves_every_file_untouched() {
 fn an_unverifiable_rank_leaves_every_file_untouched() {
     let fixture = Fixture::new("unverifiable");
     let run = fixture.apply("240", "src/c.rs\n");
-    assert_stopped_without_writing(&fixture, &run, EXIT_UNVERIFIABLE);
+    assert_stopped_without_writing(&fixture, &run, EXIT_UNVERIFIABLE, "対象ファイル列を解釈できません");
 }
 
 /// 手動実測 3: 順位 table のファイル列で docs の外を指されても、外のファイルにも
@@ -321,7 +332,7 @@ fn a_file_column_pointing_outside_docs_is_rejected_without_writing() {
 
         let run = fixture.apply("203", "src/a.rs\ndocs/b.md\n");
 
-        assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED);
+        assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED, "ファイル名として不正です");
         assert_eq!(fixture.read("outside.md"), OUTSIDE, "docs の外を書き換えた: {case}");
     }
 }
@@ -341,7 +352,7 @@ fn a_summary_table_with_swapped_columns_is_rejected_without_writing() {
 
     let run = fixture.apply("203", "src/a.rs\ndocs/b.md\n");
 
-    assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED);
+    assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED, "ファイル名として不正です");
 }
 
 /// 詳細エントリが見つからなければ、台帳と順位 table も消さない (孤児を作らない)。
@@ -352,7 +363,7 @@ fn a_missing_detail_entry_leaves_the_ledger_and_summary_untouched() {
 
     let run = fixture.apply("203", "src/a.rs\ndocs/b.md\n");
 
-    assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED);
+    assert_stopped_without_writing(&fixture, &run, EXIT_REMOVAL_FAILED, "順位 203 の詳細エントリが見つかりません");
 }
 
 /// 台帳の対象ファイル列に制御文字があれば、解釈の段階で止めて何も書かない。止めた理由にも
@@ -367,7 +378,7 @@ fn control_characters_in_the_ledger_stop_the_run_and_are_not_echoed() {
 
     let run = fixture.apply("203", "src/a.rs\ndocs/b.md\n");
 
-    assert_stopped_without_writing(&fixture, &run, EXIT_USAGE);
+    assert_stopped_without_writing(&fixture, &run, EXIT_USAGE, "制御文字");
     assert!(!run.stderr.contains('\u{1b}'), "制御文字が出力に残っている: {:?}", run.stderr);
     assert!(run.stderr.contains("U+001B"), "止めた理由が制御文字を名指ししていない: {:?}", run.stderr);
 }
