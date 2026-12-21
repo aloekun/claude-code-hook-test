@@ -25,37 +25,8 @@
 > **系統 1 (決定論的検査) は 9 件中 4 件のみ採用。** 残り 5 件 (rustdoc link 検査 / finding_id 埋込検知 / Actions outcome 検査 / serial numbering CI / dry-run gate) は、本セッションで実害が観測されておらず、推測で lint を増やすと誤検出と保守コストが先に来るため見送った。
 >
 > **順位 456 (workflow の guard なし `git commit` の検知) は 2026-10-11 に見送って削除した** (YAGNI)。同日の実測で、workflow の commit 3 か所はすべて guard 済みだった。`nightly-todo.yml` の 2 か所は step 内の確認 (pathspec `-- docs` + ステージ有無の確認 / `diff --cached --quiet`) で、#406 の Critical 2 件の修正そのもの。`pr-monitor.yml` の Phase B の commit は step 内に確認が無いが、直前の `cli-fix-push-gate` がステージ内容の要約が空なら `empty-fix-diff` で拒否し、ゲート通過から commit までの間にステージを書き換える step も無い。lint で将来の追加を止める必要性は実害が観測されてから判断する (再び踏んだら改めて起票する)。
-
-### 順位 458: `cli-ledger-cleanup` の統合テスト suite
-
-> **動機**: 新規 crate に crate 全体を通す統合テストが無い。[#405](https://github.com/aloekun/claude-code-hook-test/pull/405)/[#406](https://github.com/aloekun/claude-code-hook-test/pull/406) では実台帳のコピーを使った手動の実測で確認したが、**その手順は記録に残るだけで再実行されない**。台帳削除は取り返しがつかない操作なので、安全側の挙動こそ自動で回り続ける必要がある。
 >
-> **統合した提案 (10 件)**: happy path / multi-rank ループの巻き戻し検知 / 不完全入力の no-op / 列順入替の fail-closed / fixture の前提 assert / 複数失敗条件の優先順位 / 並行 temp ファイルの一意性 / `screen_for_public_output` 経由の検証 / `DEFAULT_EXE` の OS 分岐一貫性 / zero-change の E2E (#405 Tier2 #1〜#5、#406 Tier2 #1〜#6)。
->
-> **参照**: `.claude/feedback-reports/405.md`、`.claude/feedback-reports/406.md`
->
-> **種類**: Tier 2 — 統合テストの追加。工数 M。
-
-#### 設計決定 (案)
-
-- `src/cli-ledger-cleanup/tests/` に統合テストを置き、fixture 生成ヘルパーを 1 つ共有する
-- **手動で実測した 3 ケースをそのまま自動化する**のが起点 (完了状態で削除 / 未完了で 3 ファイル無変更 / パストラバーサル拒否)
-- 並行 temp ファイルの検証は、複数プロセスを spawn して実測する形にする (単一プロセス内のスレッドでは `process::id()` が同じで検証にならない)
-
-#### 作業計画
-
-- [ ] fixture ヘルパーを作る (実台帳相当の 3 ファイル構成)
-- [ ] 安全側 (no-op / fail-closed / traversal 拒否) を先に固める
-- [ ] happy path と multi-rank を足す
-- [ ] 並行実行と OS 分岐は最後 (環境依存が強い)
-
-#### 完了基準
-
-- 手動実測した安全側の挙動が、すべて `cargo test` で回り続ける
-
-#### 詰まっている箇所
-
-なし
+> **順位 458 (`cli-ledger-cleanup` の統合テスト) は 2026-12-19 に完了して削除した。** `src/cli-ledger-cleanup/tests/apply_e2e.rs` が実 exe を起動し、`--apply` の前後で fixture 全体のバイト列を比べる。手動実測の 3 ケース (完了なら 3 か所だけ削除 / 未完了なら無変更 / docs の外を指すファイル列の拒否) に、列順の入れ替え・詳細エントリ欠落・制御文字を足した。統合した提案 10 件のうち、多順位の巻き戻し・失敗条件の優先順位・fixture の前提 assert の 3 件は着手時点で crate 内の単体テストが既に固めていた。並行 temp ファイルの一意性は、この exe が temp ファイルを作らず、push-runner 側は `process::id()` で一意化したうえで custom lint `no-weak-temp-uniqueness` が固定名を止めているので見送った。`DEFAULT_EXE` の OS 分岐は該当が 1 か所だけで分岐済みのため見送った。zero-change の E2E は夜間ループの休止中は対象の経路が動かないので見送った。
 
 ### 順位 459: weekly-review 周辺の決定論層テスト
 

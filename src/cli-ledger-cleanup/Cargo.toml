@@ -19,4 +19,8 @@ cli-docs-lint = { path = "../cli-docs-lint" }
 # 外部 crate 依存は足さない。本 exe は「実装が完了したか」を判定して後始末の可否を決める
 # ゲートであり、供給元が増えるほど判定を曲げられる面が広がる (lib-ledger と同じ論理)。
 
+[dev-dependencies]
+# 統合テスト (tests/apply_e2e.rs) が実 exe を timeout 付きで待つため。in-repo の path 依存。
+lib-subprocess = { path = "../lib-subprocess" }
+
 # [profile.release] は workspace root (Cargo.toml) に集約 (ADR-026)
